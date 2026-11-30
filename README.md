@@ -1,6 +1,8 @@
-# TinyProbe
+# tinymonitor
 
 在自己的 VPS 上运行 Hub，用网页查看各节点的延迟、ICMP 未响应比例、逐跳线路、资源占用和每日流量。每台被观测的 VPS 运行一个 Agent，向你的 Hub 上报。只有一台 VPS 时，可以让它同时承担两种角色。
+
+`v0.1.0` 的发行包、程序、服务、系统账户和配置路径沿用 `tinyprobe` 标识，操作时请按文中的名称执行。
 
 ## 安装 Hub
 
@@ -14,7 +16,7 @@
 | 8443（默认） | 你的浏览器和 Agent | 面板登录、下载 Agent 和注册，可用 `--web-port` 修改 |
 | 9443（默认） | Agent | 向 Hub 上报，可用 `--ingest-port` 修改 |
 
-GitHub Release 发布后，在 Hub VPS 上执行以下 `v0.1.0` 安装命令。
+在 Hub VPS 上执行以下 `v0.1.0` 安装命令。
 
 ```bash
 bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.0/install.sh | bash -s -- --address auto --accept-acme-terms'
@@ -28,7 +30,7 @@ bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsS
 
 如果首次申请证书失败，终端会给出日志位置。若日志显示 HTTP-01 连不上，请放行公网 TCP 80，确认后重跑原安装命令，再输入面板密码。[首装失败后重试](deploy/hub/README.md#retry-first-certificate)
 
-空白 Debian 的 Compute Engine 实机已验证纯 IPv4 登录、同机 Agent 首报、Let's Encrypt 实际续期，以及换证后同一 Agent 继续上报。当时使用私下递送的上一版候选包。当前候选版的 Agent 遇到上报地址重定向会停止这次上报，本地已验证正常入库以及 307、308 两种跳转。正式 GitHub 下载、另一台 VPS 经公网 `9443` 上报及定时器按计划触发续期仍待验证。构建附件、域名要求和服务检查见 [Hub 安装说明](deploy/hub/README.md)。
+`v0.1.0` 的公开附件已通过匿名下载与 SHA256 校验。在空白 Debian 13 amd64 VPS 上，已按本页命令验证公网 IPv4 安装、HTTPS 登录和同机 Agent 首报。此前的实机验收也验证了手动触发证书续期及换证后继续上报。跨 VPS 上报和定时器自动触发续期仍待验证。Agent 遇到上报地址重定向会停止本次上报，本地已验证正常入库及 307、308 两种跳转。构建附件、域名要求和服务检查见 [Hub 安装说明](deploy/hub/README.md)。
 
 ## 默认会发出哪些请求
 
@@ -41,7 +43,7 @@ bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsS
 
 ## 许可证
 
-TinyProbe 项目采用 [MIT](LICENSE)。随包程序使用的第三方组件、版权署名和许可原文见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。只安装或升级 Agent 的节点可在 `/usr/local/share/doc/tinyprobe-agent/THIRD_PARTY_NOTICES` 查看第三方声明和附录中的项目许可证。
+tinymonitor 采用 [MIT](LICENSE)。随包程序使用的第三方组件、版权署名和许可原文见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。只安装或升级 Agent 的节点可在 `/usr/local/share/doc/tinyprobe-agent/THIRD_PARTY_NOTICES` 查看第三方声明和附录中的项目许可证。
 
 ## 卸载一台 VPS 的 Agent
 

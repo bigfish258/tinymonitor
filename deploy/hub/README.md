@@ -1,6 +1,6 @@
-# 新建 Hub
+# 新建 tinymonitor Hub
 
-首次安装从版本固定的 GitHub Release 下载压缩包，验证 SHA256，随后在交互终端启动安装器。安装后，节点从你自己的 Hub 接入。GitHub 示例入口和首台机器的操作步骤见[项目首页](../../README.md)。
+首次安装从版本固定的 GitHub Release 下载压缩包，验证 SHA256，随后在交互终端启动安装器。安装后，节点从你自己的 Hub 接入。一键安装命令和首台机器的操作步骤见 [tinymonitor 项目首页](../../README.md)。
 
 ## 安装前
 
@@ -19,7 +19,7 @@
 
 面板与上报应选两个不同的空闲端口，避开 80 和 4312。安装器会检查系统允许服务绑定的端口范围，面板生成的命令和换证检查都会使用所选端口。
 
-GitHub Release 发布后，可用以下 `v0.1.0` 命令预检自选端口。
+可用以下 `v0.1.0` 命令预检自选端口。
 
 ```bash
 bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.0/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'

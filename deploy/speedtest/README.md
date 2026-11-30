@@ -1,4 +1,4 @@
-# 可选的 VPS 到 Mac 测速
+# tinymonitor 本机实测
 
 需要测量 VPS 到当前 Mac 的实际接收吞吐时，可单独配置测速 worker、Hub 测速接口和 Mac 客户端。Hub 首装包只提供监控服务，打开「本机实测」本身不会发起流量测试。
 
@@ -8,4 +8,4 @@
 - [iperf3 安装脚本](install-iperf3.sh) 供测速 VPS 构建带认证支持的 iperf3 3.21。Mac 也需要可用的相同版本。脚本只安装工具，worker 需另行配置。
 - [worker 的 systemd 单元](../systemd/tinyprobe-speedtest.service) 使用专用用户，从本机的 `/etc/tinyprobe-speedtest/worker.json` 加载配置。[测速程序](../../cmd/tinyprobe-speedtest/main.go) 提供 `worker` 和 `mac` 两种入口。
 
-纯 IP 的公网实机验收覆盖 Hub、监控 Agent 和证书续期。独立测速组件尚未纳入这次验收。
+`v0.1.0` 的纯 IP 公网验收覆盖 Hub 安装、HTTPS 登录和同机 Agent 首报。此前也实测过证书续期。独立测速组件尚未纳入这些验收。

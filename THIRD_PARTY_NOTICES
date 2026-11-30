@@ -1,6 +1,6 @@
-TinyProbe 第三方许可与版权声明
+tinymonitor 第三方许可与版权声明
 
-本文件对应 Linux amd64、arm64 的 TinyProbe Hub 与 Agent。TinyProbe 自身采用 MIT，原文见项目的 LICENSE，也收录在发行版声明的末尾。
+本文件对应 Linux amd64、arm64 的 tinymonitor Hub 与 Agent。tinymonitor 采用 MIT，原文见项目的 LICENSE，也收录在发行版声明的末尾。
 四个程序使用 Go 1.26.6 构建。Hub 另链接下列九个 Go 模块。组件下方列出其构建版本、使用范围、上游来源和许可原文编号。
 编译器内嵌的 Go 扩展库和 Hub 另行链接的模块分别列出。同一份许可原文在文末收录一次。部分源码内的声明已去掉注释符，索引给出相应文件和行号。
 安装时由系统包管理器或 PyPI 获取的 Nginx、Python、Certbot 等不在此压缩包内。

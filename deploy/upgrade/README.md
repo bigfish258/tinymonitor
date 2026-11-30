@@ -1,4 +1,4 @@
-# 已有 Agent 升级
+# tinymonitor Agent 升级
 
 已有节点使用自己 Hub 提供的通用升级命令。这个入口需先由管理员为该 Hub 构建并启用；安装新 Hub 时会直接备好首次接入和重新接入的下载文件。
 
@@ -18,7 +18,7 @@ sudo python3 deploy/upgrade/publish.py --bundle-dir dist/agent-upgrade
 
 ## 在节点执行
 
-管理员将发布器验证成功后打印的命令交给要升级的节点。本候选版的升级入口为 `/agent-upgrade/20261130-r3/upgrade.sh`，主机和端口应当属于你的 Hub。旧节点在服务运行时升级，可继续沿用原身份和配置。升级后如需退役，运行 `sudo /usr/local/bin/tinyprobe-agent uninstall` 可先看完整清单，加 `--apply` 即可卸载并清除本机身份。[节点卸载说明](../enroll/README.md#uninstall-agent)
+管理员用 `v0.1.0` 的发布器启用 `/agent-upgrade/20261130-r3/upgrade.sh` 后，把发布器打印的命令交给要升级的节点。命令中的主机和端口应属于自己的 Hub。旧节点在服务运行时升级，可继续沿用原身份和配置。升级后如需退役，运行 `sudo /usr/local/bin/tinyprobe-agent uninstall` 可先看完整清单，加 `--apply` 即可卸载并清除本机身份。[节点卸载说明](../enroll/README.md#uninstall-agent)
 
 标准 Debian/Ubuntu systemd Agent 以 root 升级，保留节点身份、探测目标和已有配置。升级时会重启该 Agent，并在 75 秒内检查新进程是否获得 Hub 的上报回执。验收失败会尝试恢复旧程序，中断时保留恢复记录，重试同一固定版本命令。
 
