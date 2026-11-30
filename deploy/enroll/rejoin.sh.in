@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset PYTHONPATH PYTHONHOME
+export PYTHONDONTWRITEBYTECODE=1
+base='@@SOURCE@@'
+for option in "$@"; do
+    case "$option" in
+        --new|--rollback|-h|--help) ;;
+        *) echo '重新接入只支持 --new 或 --rollback。' >&2; exit 2 ;;
+    esac
+done
+[[ $(id -u) == 0 ]] || { echo '请使用 root 或 sudo bash 执行。' >&2; exit 1; }
+[[ -r /dev/tty ]] || { echo '需要交互终端读取接入码。' >&2; exit 1; }
+command -v python3 >/dev/null || { echo '需要 python3；此命令不自动安装依赖。' >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -f "$work/rejoin.py" "$work/install.py"; rmdir "$work"' EXIT
+for name in rejoin.py install.py; do
+    curl --proto '=https' --tlsv1.2 -fsS --retry 2 --max-time 90 "$base/$name" -o "$work/$name"
+done
+python3 -I - "$work" <<'PY'
+import hashlib,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+expected={'rejoin.py':'@@REJOIN_SHA@@','install.py':'@@INSTALL_SHA@@'}
+for name,digest in expected.items():
+    if hashlib.sha256((root/name).read_bytes()).hexdigest()!=digest:
+        raise SystemExit('重新接入包校验失败，未执行。')
+print('重新接入包 SHA256 校验通过。')
+PY
+authority_and_path=${base#https://}
+python3 "$work/rejoin.py" --origin "https://${authority_and_path%%/*}" "$@" </dev/tty

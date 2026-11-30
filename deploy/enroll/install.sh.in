@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Fixed by the trusted release builder, never populated from an invitation.
+base='@@PUBLIC_URL@@'
+if [[ $# -gt 0 && ( $# -ne 1 || $1 != "$base" ) ]]; then
+    echo '安装包与面板的 Hub 地址不一致，请在当前 Hub 重新生成安装包。' >&2
+    exit 1
+fi
+[[ $(id -u) == 0 ]] || { echo '请通过 sudo 执行安装命令。' >&2; exit 1; }
+[[ -r /dev/tty ]] || { echo '需要交互终端读取确认和接入码。' >&2; exit 1; }
+[[ $(uname -s) == Linux && -x /usr/bin/apt-get && -x /usr/bin/systemctl ]] || { echo '仅支持 Debian/Ubuntu + systemd。' >&2; exit 1; }
+os_id=$(awk -F= '$1 == "ID" {gsub(/"/, "", $2); print $2}' /etc/os-release)
+[[ $os_id == debian || $os_id == ubuntu ]] || { echo '仅支持 Debian/Ubuntu。' >&2; exit 1; }
+if [[ ! -e /etc/tinyprobe-install/state.json ]] && [[ -e /etc/tinyprobe || -L /etc/tinyprobe || -e /usr/local/bin/tinyprobe-agent || -e /etc/systemd/system/tinyprobe-agent.service ]]; then
+    echo '检测到已有 TinyProbe；此安装器不会覆盖旧安装。' >&2; exit 1
+fi
+case $(uname -m) in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) echo '不支持此 CPU 架构。' >&2; exit 1;; esac
+echo 'TinyProbe：安装必要依赖、专用用户和 systemd Agent。'
+echo '不会修改代理、防火墙或 SSH；ICMP 权限不足时会另行确认。'
+read -r -p '继续安装？[y/N] ' answer </dev/tty
+[[ $answer == y || $answer == Y ]] || exit 1
+if ! command -v python3 >/dev/null || ! command -v ping >/dev/null || ! command -v traceroute >/dev/null; then
+    /usr/bin/apt-get update
+    /usr/bin/apt-get install -y --no-install-recommends python3 ca-certificates iputils-ping traceroute
+fi
+work=$(mktemp -d)
+trap 'rm -f "$work/manifest.json" "$work/install.py" "$work/tinyprobe-agent.service" "$work/agent-linux-$arch" "$work/THIRD_PARTY_NOTICES"; rmdir "$work"' EXIT
+for name in manifest.json install.py tinyprobe-agent.service THIRD_PARTY_NOTICES "agent-linux-$arch"; do
+    curl --proto '=https' --tlsv1.2 -fsS --retry 2 --max-time 180 "$base/releases/@@VERSION@@/$name" -o "$work/$name"
+done
+python3 - "$work" "$arch" <<'PY'
+import hashlib,json,pathlib,re,sys
+directory=pathlib.Path(sys.argv[1]);manifest=json.loads((directory/'manifest.json').read_text())
+for name in ['install.py','tinyprobe-agent.service','THIRD_PARTY_NOTICES','agent-linux-'+sys.argv[2]]:
+    entry=manifest['files'][name];expected=entry['sha256'];data=(directory/name).read_bytes()
+    if len(data)!=entry['size'] or not re.fullmatch('[a-f0-9]{64}',expected) or hashlib.sha256(data).hexdigest()!=expected:
+        raise SystemExit('安装包校验失败，未执行安装。')
+print('安装包 SHA256 校验通过。')
+PY
+python3 "$work/install.py" --bundle-dir "$work" --hub-origin "$base" --arch "$arch" </dev/tty

@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Build a public, fixed fresh-Hub installer. Never copies local config/secrets."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import downloads
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'deploy'))
+from hub_address import validate_origin
+
+SOURCES={
+    'LICENSE':'LICENSE',
+    'install.py':'deploy/hub/install.py',
+    'downloads.py':'deploy/hub/downloads.py',
+    'agent-rejoin.py':'deploy/enroll/rejoin.py',
+    'agent-rejoin.sh.in':'deploy/enroll/rejoin.sh.in',
+    'hub-install.sh.in':'deploy/hub/install.sh.in',
+    'agent-install.py':'deploy/enroll/install.py',
+    'agent-install.sh.in':'deploy/enroll/install.sh.in',
+    'tinyprobe-agent.service':'deploy/systemd/tinyprobe-agent.service',
+    'tinyprobe-hub.service':'deploy/systemd/tinyprobe-hub.service',
+    'tinyprobe-web.service':'deploy/web/tinyprobe-web.service',
+    'tinyprobe-web-renew.service':'deploy/web/tinyprobe-web-renew.service',
+    'tinyprobe-web-renew.timer':'deploy/web/tinyprobe-web-renew.timer',
+    'sync-domain-certificate.py':'deploy/web/sync-domain-certificate.py',
+    'verify-certificate.py':'deploy/web/verify-certificate.py',
+    'reload-certificate.sh':'deploy/web/reload-certificate.sh',
+}
+
+def build_bundle(out):
+    for name,path in SOURCES.items():shutil.copyfile(ROOT/path,out/name)
+    (out/'THIRD_PARTY_NOTICES').write_bytes(
+        (ROOT/'THIRD_PARTY_NOTICES').read_bytes()
+        + b'\nTinyProbe project license (MIT)\n\n' + (ROOT/'LICENSE').read_bytes()
+    )
+    for arch in ['amd64','arm64']:
+        env=dict(os.environ,CGO_ENABLED='0',GOOS='linux',GOARCH=arch)
+        for role in ['hub','agent']:
+            subprocess.run(['go','build','-trimpath','-ldflags=-s -w -X=main.agentVersion=self-service-v2','-o',str(out/(role+'-linux-'+arch)),'./cmd/tinyprobe-'+role],cwd=ROOT,env=env,check=True)
+    with tempfile.TemporaryDirectory() as temp:
+        generated=Path(temp)/'nginx'
+        subprocess.run([sys.executable,str(ROOT/'deploy/enroll/render-nginx.py'),'--output',str(generated),
+                        '--domain','fresh.example.invalid','--domain-only','--web-login'],check=True)
+        for name in ['nginx.conf','enrollment-proxy.conf','browser-proxy.conf']:
+            shutil.copyfile(generated/name,out/name)
+    files={p.name:{'size':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted(out.iterdir())}
+    raw=(json.dumps({'version':'hub-v2','files':files},indent=2)+'\n').encode();(out/'manifest.json').write_bytes(raw)
+    return raw,files
+
+
+def github_assets(out, repo, tag):
+    asset = 'tinyprobe-hub.tar.gz'
+    with tempfile.TemporaryDirectory(prefix='tinyprobe-hub-bundle-') as stage:
+        bundle = Path(stage)
+        build_bundle(bundle)
+        with tarfile.open(out / asset, 'x:gz', format=tarfile.USTAR_FORMAT) as archive:
+            for path in sorted(bundle.iterdir()):
+                info = tarfile.TarInfo(path.name)
+                info.mode = 0o644
+                info.size = path.stat().st_size
+                with path.open('rb') as data:
+                    archive.addfile(info, data)
+    with (out / asset).open('rb') as data:
+        digest = hashlib.file_digest(data, 'sha256').hexdigest()
+    base = f'https://github.com/{repo}/releases/download/{tag}'
+    template = (ROOT / 'deploy/hub/github-install.sh.in').read_text()
+    script = template.replace('@@ASSET_URL@@', f'{base}/{asset}').replace('@@SHA256@@', digest)
+    (out / 'install.sh').write_text(script)
+    sums = [f'{hashlib.sha256(script.encode()).hexdigest()}  install.sh', f'{digest}  {asset}']
+    (out / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
+    print('GitHub Release 附件已构建。对应标签发布后可在 VPS 执行：')
+    print(f"""bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL {base}/install.sh | bash'""")
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    source=parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--public-url', help='自有 Hub 下载站的 HTTPS 地址')
+    source.add_argument('--github-repo', help='GitHub 仓库的 OWNER/REPO')
+    parser.add_argument('--tag', help='GitHub Release 标签')
+    parser.add_argument('--output', required=True)
+    args=parser.parse_args()
+    if args.github_repo is not None:
+        if (not re.fullmatch(r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/[A-Za-z0-9_.-]+', args.github_repo)
+                or args.github_repo.split('/')[1] in ('.','..')
+                or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', args.tag or '')):
+            parser.error('需要有效的 --github-repo OWNER/REPO 和 --tag vX.Y.Z。')
+    else:
+        if args.tag is not None:
+            parser.error('--tag 仅用于 GitHub Release。')
+        try:
+            validate_origin(args.public_url)
+        except ValueError as error:
+            parser.error(str(error))
+    out=Path(args.output).resolve()
+    try:
+        out.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise SystemExit('固定发行目录已存在，拒绝覆盖。') from None
+    if args.github_repo:
+        github_assets(out, args.github_repo, args.tag)
+        return
+    raw,files=build_bundle(out)
+    for name,update in [('install.sh',False),('update-downloads.sh',True)]:
+        (out/name).write_text(downloads.bootstrap((out/'hub-install.sh.in').read_text(),args.public_url,raw,files,update))
+    print('Built public fresh-Hub release; no credentials. Same-source hashes are not independent signatures.')
+
+if __name__=='__main__':main()

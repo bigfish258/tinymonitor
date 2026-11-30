@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>本机测速结果 · TinyProbe</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/local-test.css">
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/#/" aria-label="返回总览"><span class="brand-mark" aria-hidden="true"></span><span><strong>TinyProbe</strong><small>PRIVATE OBSERVATORY</small></span></a>
+    <nav class="topnav" aria-label="主导航"><a class="nav-link" href="/#/">节点总览</a><a class="nav-link" href="/#/routes">线路观测</a><a class="nav-link active" href="/local-test" aria-current="page">本机测速</a><a class="nav-link" href="/#/enroll">节点接入</a><a class="nav-link" href="/#/alerts?state=all&amp;range=24h">告警记录</a></nav>
+    <span class="freshness">本地文件 · 不上传</span>
+  </div></header>
+  <main>
+    <header class="page-head"><div><p class="eyebrow">LOCAL TEST RESULTS</p><h1>本机测速结果</h1><p class="page-note">导入 iperf3 文件，查看服务器 → 接收端的 TCP / UDP 实测。与重庆联通公共目标的线路参考分开展示。</p></div></header>
+    <section class="local-intro" aria-label="使用步骤与隐私说明">
+      <p><strong>在本机运行测试 → 选择结果文件 → 查看接收端数据</strong></p>
+      <p>文件仅在当前页面内存中读取，不上传、不查询 IP 归属、不保存 Hub 历史。刷新或离开页面后清空。此页不会启动测速或连接文件中的地址。</p>
+      <details><summary>支持什么文件？</summary><p>选择本机 iperf3 的单份 <code>-J</code> JSON；要求单流反向 <code>-R -P 1</code>、5–60 秒、无预热。暂不支持上行、双向、多流和服务端根输出。每个文件最多 2 MiB。</p><p>文件内容未经 Hub 认证，不能证明它来自当前设备或重庆联通。限速测试不能代表最高带宽，结果也包含 Wi-Fi 与家庭网络影响。</p></details>
+    </section>
+    <div class="local-cards">
+      <section class="panel local-card" aria-labelledby="tcp-title">
+        <div class="section-head"><h2 id="tcp-title" class="section-title">TCP · 接收吞吐</h2><span class="section-meta">服务器 → 接收端</span></div>
+        <div class="local-controls"><label for="tcp-file">选择 TCP JSON</label><input id="tcp-file" type="file" accept=".json,application/json" aria-describedby="tcp-status"><button id="tcp-clear" class="button" type="button" disabled>清空 TCP</button></div>
+        <p id="tcp-status" class="local-status" role="status" aria-live="polite">尚未导入 TCP 文件</p><div id="tcp-result" class="local-result"><p class="local-empty">没有结果时不显示零速率。</p></div>
+      </section>
+      <section class="panel local-card" aria-labelledby="udp-title">
+        <div class="section-head"><h2 id="udp-title" class="section-title">UDP · 丢包与抖动</h2><span class="section-meta">指定发送负载下的结果</span></div>
+        <div class="local-controls"><label for="udp-file">选择 UDP JSON</label><input id="udp-file" type="file" accept=".json,application/json" aria-describedby="udp-status"><button id="udp-clear" class="button" type="button" disabled>清空 UDP</button></div>
+        <p id="udp-status" class="local-status" role="status" aria-live="polite">尚未导入 UDP 文件</p><div id="udp-result" class="local-result"><p class="local-empty">丢包必须与发送速率一起看。</p></div>
+      </section>
+    </div>
+    <p id="comparison-note" class="local-comparison" role="status">两份文件独立展示，不合成线路评分，也不替代持续监控。</p>
+    <noscript><p>需要启用 JavaScript 才能在本地解析文件；没有任何文件被上传。</p></noscript>
+  </main>
+  <script type="module" src="/assets/local-test.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "agent_id": "tokyo-01",
+  "targets": [
+    {
+      "id": "return-path-primary",
+      "address": "1.1.1.1"
+    }
+  ],
+  "hub": {
+    "url": "https://hub.example.net:9443",
+    "ca_file": "/etc/tinyprobe/tls/hub-ca.crt",
+    "key_id": "key-01",
+    "secret_file": "/etc/tinyprobe/secrets/agent.key"
+  }
+}

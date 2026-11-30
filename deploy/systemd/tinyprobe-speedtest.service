@@ -1,0 +1,40 @@
+[Unit]
+Description=TinyProbe bounded one-off speedtest worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tinyprobe-speedtest
+Group=tinyprobe-speedtest
+ExecStart=/usr/local/bin/tinyprobe-speedtest worker --config /etc/tinyprobe-speedtest/worker.json
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=10s
+StateDirectory=tinyprobe-speedtest
+StateDirectoryMode=0700
+RuntimeDirectory=tinyprobe-speedtest
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=192M
+CPUQuota=20%
+TasksMax=16
+KillMode=control-group
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=multi-user.target

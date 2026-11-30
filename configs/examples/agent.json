@@ -1,0 +1,9 @@
+{
+  "agent_id": "tokyo-01",
+  "targets": [
+    {
+      "id": "return-path-primary",
+      "address": "1.1.1.1"
+    }
+  ]
+}

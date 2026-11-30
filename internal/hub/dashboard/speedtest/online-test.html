@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>本机实测 · TinyProbe</title>
+<link rel="stylesheet" href="/assets/online-test.css">
+<script src="/assets/session.js" defer></script><script type="module" src="/assets/online-test.mjs"></script>
+</head>
+<body>
+<header><div class="bar"><a class="brand" href="/">TinyProbe</a><nav aria-label="主导航"><a href="/#/">节点总览</a><a href="/#/routes">地区线路参考</a><a class="active" href="/local-test" aria-current="page">本机实测</a><a href="/#/enroll">节点接入</a><a href="/#/alerts?state=all&amp;range=24h">告警记录</a></nav></div></header>
+<main>
+<h1>本机实测</h1><p class="muted">VPS → 当前 Mac：按需测试 TCP 接收吞吐。UDP 暂不参与新任务；打开页面不会启动测试。</p>
+<ol class="steps" aria-label="测速步骤"><li>准备测试</li><li>等待本机</li><li>正在测试</li><li>查看结果</li></ol>
+<p id="message" role="status" class="notice" hidden></p>
+<section class="panel" id="setup">
+<h2>先选一台 VPS</h2><label for="node">测速节点</label><br><select id="node" disabled><option>正在读取节点…</option></select>
+<p id="availability" class="muted small"></p>
+<label for="rate-preset">目标速率</label><select id="rate-preset"><option value="50">50 Mbps</option><option value="100">100 Mbps</option><option value="200">200 Mbps</option><option value="500">500 Mbps</option><option value="custom">自定义</option></select>
+<label for="rate">自定义 Mbps（整数 1–500）</label><input id="rate" type="number" min="1" max="500" step="1" value="50" required>
+<div class="facts"><div>测试方向<strong>VPS → 当前 Mac</strong></div><div>测试负载<strong>仅 TCP · 10 秒 · 单流</strong></div><div>预计流量<strong id="traffic">约 62.5 MB</strong></div></div>
+<p class="muted small">只有明确创建任务并在 Mac 执行命令后才会产生流量。预计流量按目标速率满速 10 秒估算，不含协议开销。结果不代表最大带宽，包含 Wi-Fi、有线和家庭网络的影响。本机 RTT 尚未接入。</p>
+<div class="actions"><button id="create" class="primary" disabled>创建测速任务</button><button id="reload">重新读取节点</button></div>
+</section>
+<section class="panel" id="task" hidden>
+<span class="badge" id="state"></span><h2 id="title"></h2>
+<div class="facts"><div>所选 VPS<strong id="name"></strong></div><div>测试方向<strong>VPS → 当前 Mac</strong></div><div>固定负载<strong id="task-load"></strong></div></div>
+<p id="status" role="status"></p><p id="expiry" class="muted small"></p>
+<div id="instructions" hidden>
+<h3>1. 在 Mac 终端运行命令</h3><pre id="command" tabindex="0"></pre><button id="copy-command">复制命令</button>
+<h3>2. 按终端提示输入本次接入码</h3><pre id="code" tabindex="0"></pre><button id="copy-code">复制接入码</button>
+<p class="muted small">接入码仅用于本次任务，请在终端提示时粘贴。不要把它拼进命令或分享给他人。结果会自动回到此页。</p>
+</div>
+<p id="resume" class="notice" hidden>此页已恢复任务状态。接入码只在创建时显示；如果还未在 Mac 执行，请取消本次任务后重新创建。</p>
+<div id="results" hidden>
+<div class="results"><article class="result"><h3>TCP · 接收吞吐</h3><div id="tcp-number" class="number"></div><p id="tcp-state"></p><dl id="tcp-details" class="metrics"></dl><p class="muted small">TCP 重传来自发送端，不能直接换算成网络丢包率。</p></article>
+<article class="result" id="udp-result"><h3>UDP · 丢包与抖动</h3><div id="udp-number" class="number"></div><p id="udp-state"></p><dl id="udp-details" class="metrics"></dl></article></div>
+<div class="explanation"><strong>怎么读这次结果</strong><p>接收吞吐来自本机接收统计。UDP 丢包表示本次测试未收到的数据报；抖动反映到达间隔的变化。单次短时测试不能代表长期稳定性。</p><p>MB 使用十进制；Mbps 为比特速率，MB/s 为字节速率。数据缺失显示“不可用”，不会补成零。</p></div>
+<details class="context" open><summary>测试条件与记录</summary><dl id="context" class="metrics"></dl></details>
+</div>
+<div class="actions"><button id="cancel">取消任务</button><button id="back" class="primary" hidden>返回选择 VPS</button><a id="node-link" href="/">查看节点详情</a></div>
+</section>
+<footer><a href="/#/routes">查看地区线路参考</a>：VPS 到重庆联通等公共目标的轻量观测，不需要本机在线。本页是另一次按需实测；网卡名称不能证明运营商。</footer>
+</main>
+</body></html>

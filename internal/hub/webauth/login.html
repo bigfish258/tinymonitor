@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>登录 · TinyProbe</title><link rel="stylesheet" href="/assets/login.css"><script src="/assets/login.js" defer></script></head>
+<body><main class="login-card"><a class="brand" href="/login">TinyProbe</a><p class="eyebrow">PRIVATE OBSERVATORY</p><h1>登录面板</h1><p class="intro">查看你的 VPS 与地区线路参考。</p>
+<form id="login-form" action="/api/auth/login" method="post">
+<label for="username">用户名</label><input id="username" name="username" autocomplete="username" maxlength="64" required autofocus>
+<label for="password">密码</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required><button id="toggle-password" type="button" aria-controls="password" aria-pressed="false">显示</button></div>
+<p id="message" role="alert" hidden></p><button id="submit" type="submit">登录</button></form><p class="footnote">登录有效期 24 小时。共享设备使用后请退出登录。</p><noscript>请启用 JavaScript 后再登录。</noscript></main></body></html>

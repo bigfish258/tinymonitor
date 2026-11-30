@@ -1,0 +1,42 @@
+{
+  "max_nodes": 32,
+  "ingest_listen": "0.0.0.0:9443",
+  "dashboard_listen": "127.0.0.1:4312",
+  "database_path": "/var/lib/tinyprobe/tinyprobe.db",
+  "tls_cert_file": "/etc/tinyprobe/tls/hub.crt",
+  "tls_key_file": "/etc/tinyprobe/tls/hub.key",
+  "agents": [
+    {
+      "id": "tokyo-01",
+      "display_name": "东京主节点",
+      "region_label": "JP · Tokyo",
+      "key_id": "key-01",
+      "secret_file": "/etc/tinyprobe/secrets/tokyo-01.key"
+    }
+  ],
+  "alerts": {
+    "cpu": {
+      "threshold_percent": 10,
+      "window_minutes": 10
+    },
+    "targets": [
+      {
+        "target_id": "return-path-primary",
+        "p95_ms": 250,
+        "loss_percent": 5,
+        "trigger_minutes": 3,
+        "recovery_minutes": 3
+      }
+    ],
+    "offline_minutes": 3,
+    "recovery_minutes": 3,
+    "cooldown_minutes": 60,
+    "route_change": true
+  },
+  "telegram": {
+    "enabled": false,
+    "bot_token_file": "/etc/tinyprobe/secrets/telegram-token",
+    "chat_id_file": "/etc/tinyprobe/secrets/telegram-chat-id",
+    "dashboard_base_url": "http://127.0.0.1:4312"
+  }
+}

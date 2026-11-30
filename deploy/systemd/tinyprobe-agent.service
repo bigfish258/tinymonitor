@@ -1,0 +1,47 @@
+[Unit]
+Description=TinyProbe read-only monitoring agent
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=tinyprobe
+Group=tinyprobe
+UMask=0077
+ExecStartPre=/usr/local/bin/tinyprobe-agent validate --config /etc/tinyprobe/agent.json
+ExecStartPre=/usr/bin/ping -n -c 1 -W 1 127.0.0.1
+ExecStart=/usr/local/bin/tinyprobe-agent run --config /etc/tinyprobe/agent.json
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+KillSignal=SIGTERM
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/etc/tinyprobe
+MemoryMax=64M
+CPUQuota=5%
+
+[Install]
+WantedBy=multi-user.target

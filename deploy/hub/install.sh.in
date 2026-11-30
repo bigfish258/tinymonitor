@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset PYTHONPATH PYTHONHOME
+export PYTHONDONTWRITEBYTECODE=1
+main() {
+    mode='@@MODE@@'
+    [[ $(id -u) == 0 ]] || { echo '请以 root 或 sudo bash 执行。' >&2; return 1; }
+    [[ $(uname -s) == Linux && -x /usr/bin/apt-get && -d /run/systemd/system ]] || { echo '仅支持 Debian 12/13、Ubuntu 24.04 + systemd。' >&2; return 1; }
+    os_id=$(awk -F= '$1=="ID" {gsub(/"/, "", $2); print $2}' /etc/os-release)
+    os_version=$(awk -F= '$1=="VERSION_ID" {gsub(/"/, "", $2); print $2}' /etc/os-release)
+    case "$os_id:$os_version" in debian:12|debian:13|ubuntu:24.04) ;; *) echo '不支持此发行版本。' >&2; return 1;; esac
+    if [[ $mode == install ]]; then
+      for path in /etc/tinyprobe/hub.json /etc/tinyprobe-hub /etc/tinyprobe-web /var/lib/tinyprobe /var/lib/tinyprobe-hub-install /usr/local/bin/tinyprobe-hub /etc/systemd/system/tinyprobe-hub.service; do
+        [[ ! -e $path && ! -L $path ]] || { echo "检测到已有 Hub 或安装现场：$path；拒绝覆盖。" >&2; return 1; }
+      done
+    fi
+    [[ -r /dev/tty ]] || { echo '需要交互终端。' >&2; return 1; }
+    if [[ $mode == install ]]; then echo '全新安装 TinyProbe Hub；不会迁移旧数据或覆盖已有 Hub / Agent。'; else echo '仅补齐已有 Hub 下载站，不重装或升级应用。'; fi
+    read -r -p '下载并校验固定发行包？[y/N] ' answer </dev/tty
+    [[ $answer == y || $answer == Y ]] || return 1
+    command -v curl >/dev/null || { echo '请先安装 curl。' >&2; return 1; }
+    # These base tools do not imply permission to mutate an unknown host before
+    # the full Python preflight. Fail with an explicit prerequisite command.
+    command -v python3 >/dev/null || { echo '缺少 Python：先执行 apt-get update && apt-get install -y python3 ca-certificates，再重试本命令。' >&2; return 1; }
+    work=$(mktemp -d /tmp/tinyprobe-hub-download.XXXXXXXX)
+    verified=false
+    # This directory is created by this invocation and contains only fixed names.
+    trap 'status=$?; if [[ $status == 0 ]]; then rm -f -- "$work"/*; rmdir -- "$work"; elif [[ $verified == true ]]; then echo "未完成。已校验目录保留：$work；检查状态后可执行 python3 $work/@@ENTRYPOINT@@ --bundle-dir $work。" >&2; else echo "下载或校验失败；不要执行 $work 内文件，请重新运行原可信安装命令。" >&2; fi' EXIT
+    base='@@PUBLIC_URL@@/hub-install/@@HUB_VERSION@@'
+    for name in manifest.json @@FILES@@; do
+        curl --proto '=https' --tlsv1.2 -fsS --retry 2 --max-time 180 --max-filesize 67108864 "$base/$name" -o "$work/$name"
+    done
+    python3 -I - "$work" <<'PY'
+import hashlib,json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);raw=(p/'manifest.json').read_bytes()
+if hashlib.sha256(raw).hexdigest()!='@@MANIFEST_SHA@@':raise SystemExit('发行清单校验失败。')
+m=json.loads(raw)
+for name in '@@FILES@@'.split():
+    data=(p/name).read_bytes();entry=m['files'][name]
+    if len(data)!=entry['size'] or hashlib.sha256(data).hexdigest()!=entry['sha256']:raise SystemExit('安装包校验失败。')
+print('完整发行包已校验。')
+PY
+    verified=true
+    python3 "$work/@@ENTRYPOINT@@" --bundle-dir "$work" "$@" </dev/tty
+}
+main "$@"

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset PYTHONPATH PYTHONHOME TAR_OPTIONS
+export PYTHONDONTWRITEBYTECODE=1
+
+cleanup() {
+    local status=$?
+    if [[ $status != 0 && $verified == true && $dry_run == false ]]; then
+        printf '已校验的发行包保留在 %s\n' "$work/bundle" >&2
+    else
+        rm -rf -- "$work"
+    fi
+}
+
+main() {
+    local arg
+    dry_run=false
+    for arg in "$@"; do
+        [[ $arg == --dry-run ]] || continue
+        dry_run=true
+        if ! command -v python3 >/dev/null; then
+            echo '缺少 python3，无法执行预检。请先安装 python3，再运行 --dry-run。' >&2
+            return 1
+        fi
+    done
+    [[ $EUID == 0 ]] || { echo '请从 root 终端执行，或用 sudo bash。' >&2; return 1; }
+    [[ $(uname -s) == Linux && -x /usr/bin/apt-get && -d /run/systemd/system ]] || {
+        echo '需要 Debian 12/13 或 Ubuntu 24.04，且正在使用 systemd。' >&2; return 1;
+    }
+    . /etc/os-release
+    case "$ID:$VERSION_ID" in debian:12|debian:13|ubuntu:24.04) ;; *)
+        echo '不支持此系统版本。' >&2; return 1 ;;
+    esac
+    for path in /etc/tinyprobe/hub.json /etc/tinyprobe-hub /etc/tinyprobe-web /var/lib/tinyprobe /var/lib/tinyprobe-hub-install /usr/local/bin/tinyprobe-hub /etc/systemd/system/tinyprobe-hub.service; do
+        [[ ! -e $path && ! -L $path ]] || { echo "检测到已有 Hub 或安装现场，已停止：$path" >&2; return 1; }
+    done
+    [[ -r /dev/tty ]] || { echo '需要交互终端。' >&2; return 1; }
+
+    work=$(mktemp -d /tmp/tinyprobe-hub.XXXXXXXX)
+    verified=false
+    trap cleanup EXIT
+    archive="$work/tinyprobe-hub.tar.gz"
+    curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 2 \
+        --max-time 180 --max-filesize 67108864 '@@ASSET_URL@@' -o "$archive"
+    if ! printf '%s  %s\n' '@@SHA256@@' "$archive" | sha256sum -c - >/dev/null; then
+        echo 'GitHub 发行包 SHA256 校验失败，已停止安装。' >&2
+        return 1
+    fi
+    mkdir "$work/bundle"
+    tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$work/bundle"
+    verified=true
+    echo 'GitHub 发行包 SHA256 校验通过。'
+    if ! command -v python3 >/dev/null; then
+        /usr/bin/apt-get update
+        /usr/bin/apt-get install -y --no-install-recommends python3 ca-certificates
+    fi
+    python3 "$work/bundle/install.py" --bundle-dir "$work/bundle" "$@" </dev/tty
+}
+
+main "$@"

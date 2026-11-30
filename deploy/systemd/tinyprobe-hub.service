@@ -1,0 +1,50 @@
+[Unit]
+Description=TinyProbe private monitoring hub
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=tinyprobe-hub
+Group=tinyprobe-hub
+UMask=0077
+WorkingDirectory=/var/lib/tinyprobe
+StateDirectory=tinyprobe
+StateDirectoryMode=0700
+ExecStartPre=/usr/local/bin/tinyprobe-hub validate --config /etc/tinyprobe/hub.json
+ExecStart=/usr/local/bin/tinyprobe-hub serve --config /etc/tinyprobe/hub.json
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+KillSignal=SIGTERM
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/etc/tinyprobe
+ReadWritePaths=/var/lib/tinyprobe
+MemoryMax=192M
+CPUQuota=10%
+
+[Install]
+WantedBy=multi-user.target
