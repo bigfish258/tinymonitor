@@ -20,10 +20,10 @@ tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS �
 
 ### 运行一键安装
 
-在空白 VPS 的 root 终端执行 `v0.1.2` 首装命令。
+在空白 VPS 的 root 终端执行 `v0.1.3` 首装命令。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.2/install.sh | bash -s -- --address auto --accept-acme-terms'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.3/install.sh | bash -s -- --address auto --accept-acme-terms'
 ```
 
 `--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。用域名或手动指定 IPv4 时，把 `auto` 换成对应地址。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。自选端口、域名和预检的用法见 [Hub 安装选项](deploy/hub/README.md#安装前)。
@@ -39,10 +39,10 @@ bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -
 
 ## 更新已有 Hub
 
-在**运行 Hub 的 VPS** 上执行 `v0.1.2` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
+在**运行 Hub 的 VPS** 上执行 `v0.1.3` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.2/update-hub.sh | bash'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.3/update-hub.sh | bash'
 ```
 
 脚本下载并校验更新包，备份现有 SQLite 和旧程序，只短暂重启 Hub。若新版登录入口健康检查失败，脚本会尝试回退旧程序。成功后用原账号重新登录。已有节点和历史保留，Agent 继续上报。[更新与回退说明](deploy/hub/README.md#原地更新-hub)
@@ -51,15 +51,15 @@ bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -
 
 登录后点顶部「外观」，可以改站名并选择暖白、海盐青、莓果紫或深海夜色。先预览，再保存。设置随 Hub 保存，登录页、导航和浏览器标签会一起更新，其他设备刷新后也能看到。留空使用 `tinymonitor`，默认配色为暖白。自定义站名在登录前也会显示。[外观说明](deploy/hub/README.md#网页外观)
 
-`v0.1.2` 首装在本地 Debian 13 arm64 用隔离证书验过，原地更新在 Debian 13 amd64 VPS 和 arm64 环境验过。公网 IPv4 首装和同机 Agent 首报曾用 `v0.1.1` 在空白 Debian VPS 实测。[Hub 安装与服务检查](deploy/hub/README.md)
+`v0.1.3` 在本地 Debian 13 arm64 用测试证书验证过首装、Agent 接入及 15 个目标的上报。`v0.1.2` 在 Debian 13 amd64 VPS 验过公网 IPv4 首装与同机首报，Hub 原地更新流程在 Debian 13 amd64 和 arm64 环境验过。[Hub 安装与服务检查](deploy/hub/README.md)
 
 ## 默认观测范围
 
-每台新接入的 VPS 初始探测 4 个地址，包括 3 个重庆联通参考地址和 1 个公共 DNS 地址。「地区线路参考」按重庆、北京、上海、广州展示电信、联通、移动。首装只给重庆联通对应的格子提供目标，其余 11 格需要在 VPS 添加对应目标后才会接入。[默认目标与地区页](deploy/enroll/README.md#默认探测目标)
+从 `v0.1.3` 起，Hub 为新接入的 Agent 提供 15 个默认探测目标。「地区线路参考」中的重庆、北京、上海、广州各有电信、联通、移动三个目标。重庆联通格使用 V5 参考点，另外两个重庆联通地址用于对照，公共 DNS 可在首页选择。[完整目标表](deploy/enroll/README.md#默认探测目标)
 
 ## 默认会发出哪些请求
 
-- **Agent 探测。** 默认每 5 秒对三个重庆联通参考地址和一个公共 DNS 地址做 ICMP 探测，启动后采集一轮逐跳快照。这些数据描述 VPS 到公共目标的线路。部署前请核对目标用途和服务商的探测约定。
+- **Agent 探测。** 每 5 秒对配置中的各目标做 ICMP 探测，启动后采集一轮逐跳快照。这些数据描述 VPS 到公共目标的线路。部署前请核对目标用途和服务商的探测约定。
 - **Hub 查询 ASN 和地区。** 新装默认开启。打开「节点总览」时，后台预加载节点详情也可能触发查询。Hub 会按需将节点的公网出口 IP 和选中线路的公网跳点 IP 逐个发给 `ipwho.is`。把 Hub 的 `ip_lookup_enabled` 设为 `false` 可关闭这项查询。
 - **Linux Agent 查询公网出口。** Agent 每次启动或重启时，都会单独尝试访问一次 `api.ipify.org`，读取该服务看到的出口 IPv4。Hub 的 `ip_lookup_enabled` 只管上一项。
 - **Agent 上报。** 监控数据写入自己的 Hub。遇到上报地址重定向时，Agent 会终止本次请求。本地已核对正常上报入库，以及收到 307 和 308 后不向重定向地址发送监控数据。

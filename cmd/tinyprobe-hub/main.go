@@ -324,7 +324,28 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		for _, agent := range config.Agents {
 			static[agent.ID] = !agent.Revoked
 		}
-		registration := enrollment.New(store, enrollment.Options{MaxNodes: config.NodeLimit(), PublicURL: config.Enrollment.PublicURL, HubURL: config.Enrollment.HubURL, CAPEM: ca, ManagementToken: token, ReleaseDir: config.Enrollment.ReleaseDir, StaticIDs: static, Targets: []enrollment.Target{{ID: "chongqing-unicom", Address: "221.5.203.98"}, {ID: "chongqing-unicom-alt", Address: "221.7.92.98"}, {ID: "chongqing-unicom-v5", Address: "113.207.71.132"}, {ID: "public-dns", Address: "1.1.1.1"}}})
+		targets := []enrollment.Target{
+			{ID: "chongqing-unicom", Address: "221.5.203.98"},
+			{ID: "chongqing-unicom-alt", Address: "221.7.92.98"},
+			{ID: "chongqing-unicom-v5", Address: "113.207.71.132"},
+			{ID: "public-dns", Address: "1.1.1.1"},
+			{ID: "chongqing-telecom", Address: "119.84.169.10"},
+			{ID: "chongqing-mobile", Address: "218.201.4.3"},
+			{ID: "beijing-telecom", Address: "106.37.71.253"},
+			{ID: "beijing-unicom", Address: "123.124.147.249"},
+			{ID: "beijing-mobile", Address: "221.179.155.161"},
+			{ID: "shanghai-telecom", Address: "202.96.209.133"},
+			{ID: "shanghai-unicom", Address: "220.196.190.1"},
+			{ID: "shanghai-mobile", Address: "211.136.112.200"},
+			{ID: "guangzhou-telecom", Address: "202.96.128.86"},
+			{ID: "guangzhou-unicom", Address: "58.254.137.226"},
+			{ID: "guangzhou-mobile", Address: "120.196.165.24"},
+		}
+		registration := enrollment.New(store, enrollment.Options{
+			MaxNodes: config.NodeLimit(), PublicURL: config.Enrollment.PublicURL,
+			HubURL: config.Enrollment.HubURL, CAPEM: ca, ManagementToken: token,
+			ReleaseDir: config.Enrollment.ReleaseDir, StaticIDs: static, Targets: targets,
+		})
 		if v2 := config.Enrollment.V2; v2 != nil {
 			ca, err := hubconfig.ReadEnrollmentCA(v2.CAFile)
 			if err != nil {

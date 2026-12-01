@@ -20,6 +20,7 @@ from hub_address import validate_origin
 INSTALL_ARCHIVE = 'tinyprobe-hub.tar.gz'
 UPDATE_ARCHIVE = 'tinymonitor-hub-update.tar.gz'
 HUB_PROGRAMS = ('hub-linux-amd64', 'hub-linux-arm64')
+RELEASE_NOTICES = ('LICENSE', 'THIRD_PARTY_NOTICES')
 
 SOURCES={
     'LICENSE':'LICENSE',
@@ -69,7 +70,8 @@ def write_archive(destination, source, prefix=''):
             directory.mode = 0o755
             archive.addfile(directory)
         for path in sorted(source.iterdir()):
-            info = tarfile.TarInfo(prefix + path.name)
+            name = path.name if path.name in RELEASE_NOTICES else prefix + path.name
+            info = tarfile.TarInfo(name)
             info.mode = 0o755 if prefix and path.name in HUB_PROGRAMS else 0o644
             info.size = path.stat().st_size
             with path.open('rb') as data:
@@ -104,7 +106,7 @@ def github_assets(out, repo, tag):
 
         update = Path(stage) / 'hub-update'
         update.mkdir()
-        for name in HUB_PROGRAMS:
+        for name in (*HUB_PROGRAMS, *RELEASE_NOTICES):
             shutil.copyfile(bundle / name, update / name)
         shutil.copyfile(ROOT / 'deploy/hub/update-hub.sh', update / 'update-hub.sh')
         (update / 'SHA256SUMS').write_text(''.join(f'{checksum(update / name)}  {name}\n' for name in HUB_PROGRAMS))

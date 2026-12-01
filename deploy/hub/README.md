@@ -22,10 +22,10 @@ Hub 由一台 VPS 负责，节点从你自己的 Hub 下载 Agent 并注册。�
 
 面板和上报各用一个空闲端口，避开 80 和 4312。安装器会检查服务能否绑定所选端口。生成的 Agent 命令和换证检查也使用这些端口。
 
-可用以下 `v0.1.2` 命令预检自选端口。
+可用以下 `v0.1.3` 命令预检自选端口。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.2/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.3/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
 ```
 
 <a id="retry-first-certificate"></a>
@@ -105,10 +105,10 @@ sudo /usr/local/bin/tinyprobe-hub uninstall --apply
 
 ## 维护者构建 Release 附件
 
-在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.2` 为例，构建指定标签的首装和更新附件。
+在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.3` 为例，构建指定标签的首装和更新附件。
 
 ```bash
-python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.2 --output dist/hub-v0.1.2
+python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.3 --output dist/hub-v0.1.3
 ```
 
 | 附件 | 内容 |
@@ -116,7 +116,7 @@ python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v
 | `install.sh` | 指定仓库、标签和压缩包下载地址，并内置压缩包的 SHA256。 |
 | `tinyprobe-hub.tar.gz` | 安装器、Agent 首装与重接入模板、systemd 单元、证书和 Web 工具、两种架构的程序，以及包内文件清单。 |
 | `update-hub.sh` | 下载并校验对应版本的 Hub 更新包，再执行包内的维护脚本。 |
-| `tinymonitor-hub-update.tar.gz` | 两种架构的 Hub 程序、包内 SHA256 清单和原地更新脚本。 |
+| `tinymonitor-hub-update.tar.gz` | 两种架构的 Hub 程序、原地更新脚本、包内 SHA256 清单和许可文件。 |
 | `SHA256SUMS` | 记录以上四件附件的 SHA256。下载到同一目录后运行 `sha256sum -c SHA256SUMS`。 |
 
-压缩包根目录包含 [LICENSE](../../LICENSE) 和 [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES)。用 `tar -xOzf tinyprobe-hub.tar.gz LICENSE` 可查看项目许可。打包器把项目 MIT 全文附在随包声明末尾，Agent 单独安装和升级也能收到。更新 Go 或依赖版本时，按新二进制重新核对第三方声明。
+首装包和 Hub 更新包的根目录都包含 [LICENSE](../../LICENSE) 和 [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES)。用 `tar -xOzf tinymonitor-hub-update.tar.gz LICENSE` 可直接查看更新包的项目许可。打包器把项目 MIT 全文附在随包声明末尾，Agent 单独安装和升级也能收到。更新 Go 或依赖版本时，按新二进制重新核对第三方声明。
