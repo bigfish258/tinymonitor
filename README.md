@@ -2,6 +2,8 @@
 
 tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS 上运行一个 Agent，由它向 Hub 上报。打开 Hub 面板，可以看节点在线状态、延迟、ICMP 未响应比例、逐跳线路、资源占用和每日流量。手头只有一台 VPS 时，Hub 和 Agent 可以装在同一台上。
 
+**[在线体验](https://bigfish258.github.io/tinymonitor/)** · 使用模拟数据，无需安装或登录。
+
 发行包、程序、服务、系统账户和配置路径使用 `tinyprobe` 标识。复制命令时请保留这些名称。
 
 ## 安装 Hub
