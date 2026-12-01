@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hub_address import add_origin_arguments, resolve_origin
 
-VERSION = '20261130-r3'
+VERSION = '20261201-v0-1-1'
 
 
 def main():
@@ -38,7 +38,7 @@ def main():
     shutil.copyfile(root / 'deploy/enroll/install.py', out / 'common.py')
     (out / 'THIRD_PARTY_NOTICES').write_bytes(
         (root / 'THIRD_PARTY_NOTICES').read_bytes()
-        + b'\nTinyProbe project license (MIT)\n\n' + (root / 'LICENSE').read_bytes()
+        + b'\ntinymonitor project license (MIT)\n\n' + (root / 'LICENSE').read_bytes()
     )
     files = {p.name: dict(size=p.stat().st_size, sha256=hashlib.sha256(p.read_bytes()).hexdigest())
              for p in sorted(out.iterdir())}

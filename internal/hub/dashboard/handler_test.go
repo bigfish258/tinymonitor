@@ -140,7 +140,7 @@ func TestHandlerExposesOneNodeThroughReadOnlySummaryAPI(t *testing.T) {
 	pageRequest := httptest.NewRequest(http.MethodGet, "/", nil)
 	pageResponse := httptest.NewRecorder()
 	handler.ServeHTTP(pageResponse, pageRequest)
-	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "TinyProbe") || !strings.Contains(pageResponse.Body.String(), "/assets/app.js") {
+	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "<title>tinymonitor</title>") || !strings.Contains(pageResponse.Body.String(), "/assets/app.js") {
 		t.Fatalf("page response = %d %s", pageResponse.Code, pageResponse.Body.String())
 	}
 	assetRequest := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)

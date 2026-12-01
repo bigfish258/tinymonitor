@@ -43,7 +43,7 @@ if args.domain:
         domain_server = ip_server + '\n' + domain_server.replace(listener + ' default_server;', listener + ';')
     config = prefix + domain_server + '\n}\n'
 if args.web_login:
-    config=config.replace('        auth_basic "TinyProbe private dashboard";', '        # Hub web_login checks all browser pages and APIs.')
+    config=config.replace('        auth_basic "tinymonitor private dashboard";', '        # Hub web_login checks all browser pages and APIs.')
     config=config.replace('proxy_set_header Cookie "";', 'proxy_set_header Cookie $http_cookie;')
     config=config.replace(location('^~ /api/admin/v1/',admin=True),location('^~ /api/admin/v1/',admin=True).replace('enrollment-proxy.conf','browser-proxy.conf'))
 out=Path(args.output)

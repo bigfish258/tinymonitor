@@ -6,15 +6,15 @@ const indexHTML = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="TinyProbe 私有回程观测面板">
-  <title>TinyProbe</title>
+  <meta name="description" content="tinymonitor 私有回程观测面板">
+  <title>tinymonitor</title>
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/traffic.css">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#/" aria-label="返回总览"><span class="brand-mark" aria-hidden="true"></span><span><strong>TinyProbe</strong><small>PRIVATE OBSERVATORY</small></span></a>
+      <a class="brand" href="#/" aria-label="返回总览"><span class="brand-mark" aria-hidden="true"></span><span><strong>tinymonitor</strong><small>PRIVATE OBSERVATORY</small></span></a>
       <nav class="topnav" aria-label="主导航"><a id="overview-link" class="nav-link active" href="#/">节点总览</a><a id="routes-link" class="nav-link" href="#/routes">地区线路参考</a><a id="local-test-link" class="nav-link" href="#/local-test">本机实测</a><a id="enroll-link" class="nav-link" href="#/enroll">节点接入</a><a id="alerts-link" class="nav-link" href="#/alerts?state=all&amp;range=24h">告警记录</a></nav>
       <div class="account-area"><div id="freshness" class="freshness"><span class="sync-dot"></span>等待第一份数据</div></div>
     </div>
@@ -368,14 +368,65 @@ async function renderObservatory(params,context){
   }
   if(context.preserve)context.commit(content);freshness.replaceChildren(el('span','sync-dot '+(node.online?'':'offline')),(node.online?'更新于 ':'节点离线 · ')+new Date(summary.generated_at).toLocaleTimeString());
 }
+const targetIDPattern=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+function validTargetAddress(address){
+  if(address.includes(':')){
+    if(!/^[0-9a-fA-F:.]+$/.test(address))return false;
+    try{new URL('http://['+address+']/');return true;}catch{return false;}
+  }
+  return address.length<=253&&address.split('.').every(label=>/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
+}
+function renderTargetForm(nodeID){
+  const panel=el('details','target-add');
+  const hint=el('p','target-add-hint','在这台 VPS 的 root 终端执行。命令需要带有 targets add 的新版 Agent，已发布的 v0.1.0 可继续手动编辑配置。');
+  const form=el('form');form.noValidate=true;
+  const idLabel=el('label','filter-field','目标 ID'),id=el('input','filter-select');
+  const addressLabel=el('label','filter-field','IP 或域名'),address=el('input','filter-select');
+  id.maxLength=64;address.maxLength=253;
+  for(const input of [id,address]){input.required=true;input.autocomplete='off';input.spellcheck=false;}
+  idLabel.append(id);addressLabel.append(address);
+  const generate=el('button','button','生成命令');generate.type='submit';
+  const notice=el('p','target-add-error');notice.setAttribute('role','status');
+  const preview=el('div','target-add-preview');preview.hidden=true;
+  form.append(idLabel,addressLabel,generate);
+  panel.append(el('summary','','添加探测目标'),hint,form,notice,preview);
+
+  function clear(){
+    preview.hidden=true;preview.replaceChildren();notice.textContent='';
+    id.removeAttribute('aria-invalid');address.removeAttribute('aria-invalid');
+  }
+  form.addEventListener('input',clear);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();clear();
+    const target=id.value.trim(),endpoint=address.value.trim();
+    if(!targetIDPattern.test(nodeID)){notice.textContent='此节点 ID 无法生成命令。';return;}
+    if(!targetIDPattern.test(target)){
+      id.setAttribute('aria-invalid','true');id.focus();
+      notice.textContent='目标 ID 须以字母或数字开头，最多 64 个字符，可用字母、数字、下划线和连字符。';return;
+    }
+    if(!validTargetAddress(endpoint)){
+      address.setAttribute('aria-invalid','true');address.focus();
+      notice.textContent='请输入有效的 IP 地址或域名。';return;
+    }
+    const command="/usr/local/bin/tinyprobe-agent targets add --agent-id '"+nodeID+"' --id '"+target+"' --address '"+endpoint+"'";
+    const copy=copyEnrollment(command);copy.textContent='复制命令';
+    const code=el('pre','install-command',command);code.tabIndex=0;
+    preview.append(code,copy);preview.hidden=false;
+  });
+  return panel;
+}
 async function renderDetail(nodeID,rangeName,alertID,context,targetID=''){
   const requestJSON=context.request;const focusedAlert=alertID?await requestJSON('/api/ui/v1/alerts/'+alertID):null;if(focusedAlert?.target_id)targetID=focusedAlert.target_id;const data=await requestJSON('/api/ui/v1/nodes/'+encodeURIComponent(nodeID)+'?range='+rangeName+(targetID?'&target='+encodeURIComponent(targetID):''));if(!context.current())return;if(focusedAlert&&focusedAlert.node_id!==nodeID)throw new Error('告警事件与节点不匹配');targetID=data.primary_target_id||'';rememberReference(nodeID,targetID);const node=data.node,target=node.targets?.find(t=>t.target_id===targetID),state=statusInfo(node);const ranges=el('div','range-tabs');['1h','6h','24h','7d','30d'].forEach(value=>{const link=el('a','range-button'+(value===rangeName?' active':''),value);link.href='#/nodes/'+encodeURIComponent(nodeID)+'?range='+value+(alertID?'&alert='+alertID:'')+(targetID?'&target='+encodeURIComponent(targetID):'');ranges.append(link);});const content=el('div');const back=el('a','back-button','← 返回总览');back.href='#/';content.append(back,pageHead('NODE DETAIL',node.display_name||node.node_id,[node.region_label,node.node_id,'观测目标 '+(targetID||'—')].filter(Boolean).join(' · '),ranges));if(focusedAlert){const focus=el('section','focused-alert');focus.append(el('span','eyebrow','TELEGRAM DEEP LINK'),renderAlertEvent(focusedAlert,true));content.append(focus);}
   const reference=el('section','panel');reference.append(sectionHead('当前观测目标',targetID?routeTargetLabel(targetID):'尚无目标'),el('p','route-meta','本页查看这台 VPS 的状态与所选公共目标的历史趋势；不代表你家网络，也不表示带宽上限。'));const routeLink=el('a','text-button','查看该目标线路 →');routeLink.href=routeURL(nodeID,targetID);const localTest=el('a','text-button','测到我的电脑 →');localTest.href='#/local-test?node='+encodeURIComponent(nodeID);reference.append(routeLink,localTest);content.append(reference);
+  const previousForm=context.preserve?app.querySelector('.target-add'):null;
+  const focusedControl=previousForm?.contains(document.activeElement)?document.activeElement:null;
+  if(!node.revoked)reference.append(previousForm||renderTargetForm(node.node_id));
   const stats=el('section','detail-stat-grid');stats.append(detailStat('状态',state.label,!node.online),detailStat('ICMP 当前 RTT',formatMetric(target?.current_rtt_ms,'ms')),detailStat('P95 · 5 分钟',formatMetric(target?.p95_ms,'ms'),target?.p95_ms>=250),detailStat('ICMP 延迟波动',formatMetric(target?.jitter_ms,'ms')),detailStat('ICMP 未响应 · 5 分钟',formatMetric(target?.loss_percent,'%'),target?.loss_percent>=5),detailStat('CPU',formatMetric(node.system?.cpu_percent,'%'),node.system?.cpu_percent>=85));content.append(stats);
   const chartGrid=el('section','detail-chart-grid'),mountCharts=[];const highlight=focusedAlert?{start:focusedAlert.started_at,end:focusedAlert.recovered_at}:null;Object.entries(metricMeta).forEach(([name,meta])=>{const chart=chartPanel(meta.label+'趋势',rangeName+' · '+data.resolution_seconds/60+' 分钟粒度');chartGrid.append(chart.panel);mountCharts.push(()=>mountChart(chart.canvas,[{color:name==='loss'?'#a35300':'#254cda',points:historyPoints(data.history,meta.key)}],meta.unit,null,highlight));});content.append(chartGrid);
   if(context.trafficDays===30)ranges.querySelectorAll('a').forEach(link=>{link.href+='&traffic=30';});
   const traffic=window.TinyProbeTraffic?.detail(nodeID,context.trafficDays||7,context,{focus:context.focusTraffic});if(traffic)content.append(traffic.host);
   const lower=el('section','detail-lower node-config');const config=el('section','panel');config.append(sectionHead('资源与运行信息','只读摘要'));const rows=el('div','config-list');[['Agent version',node.agent_version],['Config digest',node.config_digest],['最后上报',localTime(node.last_seen_at)],['内存',node.system?formatBytes(node.system.memory_used_bytes)+' / '+formatBytes(node.system.memory_total_bytes):'—'],['Swap',node.system?formatBytes(node.system.swap_used_bytes)+' / '+formatBytes(node.system.swap_total_bytes):'—'],['磁盘',node.system?formatBytes(node.system.disk_used_bytes)+' / '+formatBytes(node.system.disk_total_bytes):'—'],['RX 累计',formatBytes(node.system?.rx_bytes)],['TX 累计',formatBytes(node.system?.tx_bytes)]].forEach(([label,value])=>{const row=el('div','config-row');row.append(el('span','',label),el('code','',value||'—'));rows.append(row);});config.append(rows);lower.append(config);content.append(lower);context.commit(content);mountCharts.forEach(mount=>mount());freshness.replaceChildren(el('span','sync-dot '+(node.online?'':'offline')),(node.online?'更新于 ':'数据已过期 · ')+new Date(data.generated_at).toLocaleTimeString());
+  focusedControl?.focus({preventScroll:true});
   if(traffic)await traffic.load();
 }
 async function renderTelegramSettings(context,signal){
@@ -630,5 +681,16 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .page-head .telegram-actions > *{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 13px;border:1px solid var(--line);border-radius:999px;font:inherit;font-size:12px;line-height:1.4;white-space:nowrap}
 .page-head .alert-settings-link{color:var(--blue);background:var(--raised);text-decoration:none}
 .page-head .alert-settings-link:hover,.page-head .alert-settings-link:focus-visible{border-color:var(--blue)}
+
+.target-add{margin:14px 18px 0;padding:12px 0;border-top:1px solid var(--line-soft);min-width:0}
+.target-add summary{width:fit-content;color:var(--blue);font-size:13px;font-weight:650;cursor:pointer}
+.target-add form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:10px;max-width:740px}
+.target-add .filter-field{min-width:0;font-size:13px;color:var(--muted)}
+.target-add .filter-select{width:100%;min-width:0;padding:0 10px;font-family:inherit}
+.target-add .button,.target-add .filter-select{min-height:44px}
+.target-add-hint,.target-add-error{margin:10px 0;font-size:13px;line-height:1.6;color:var(--muted)}
+.target-add-error{color:var(--text)}.target-add-error:empty{display:none}
+.target-add-preview{max-width:740px}
+@media(max-width:620px){.target-add{margin-inline:14px}.target-add form{grid-template-columns:minmax(0,1fr)}.target-add .button{justify-self:start}}
 
 `

@@ -261,7 +261,7 @@ class Rejoin:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='已有 TinyProbe Agent 重新接入 Hub（不安装、不升级）')
+    parser = argparse.ArgumentParser(description='已有 tinymonitor Agent 重新接入 Hub（不安装、不升级）')
     parser.add_argument('--origin', required=True, help='提供本脚本的 Hub HTTPS 地址')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--new', action='store_true', help='上一轮已完成后，再次更换 Hub')
@@ -293,7 +293,7 @@ def main():
         service_user = command(['/usr/bin/systemctl', 'show', 'tinyprobe-agent', '-p', 'User', '--value'])
         start = command(['/usr/bin/systemctl', 'show', 'tinyprobe-agent', '-p', 'ExecStart', '--value'])
         if service_user != 'tinyprobe' or 'argv[]=/usr/local/bin/tinyprobe-agent run --config /etc/tinyprobe/agent.json ;' not in start:
-            raise Error('服务不是标准 TinyProbe Agent 配置，拒绝自动修改。')
+            raise Error('服务不是标准 tinymonitor Agent 配置，拒绝自动修改。')
         job.run(args.origin, new=args.new, rollback=args.rollback)
     finally:
         os.close(lock)

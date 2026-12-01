@@ -22,7 +22,7 @@ _spec = importlib.util.spec_from_file_location('upgrade_common', _common)
 common = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(common)
 
-VERSION = '20261130-r3'
+VERSION = '20261201-v0-1-1'
 FILES = {'upgrade.py', 'common.py', 'THIRD_PARTY_NOTICES', 'agent-linux-amd64', 'agent-linux-arm64'}
 BINARY = Path('/usr/local/bin/tinyprobe-agent')
 CONFIG = Path('/etc/tinyprobe/agent.json')

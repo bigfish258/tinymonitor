@@ -88,11 +88,11 @@ func ErrorCode(err error) string {
 
 func formatMessage(job storage.NotificationJob, dashboardURL string) string {
 	event := job.Event
-	icon, heading := "🚨", "TinyProbe 告警"
+	icon, heading := "🚨", "tinymonitor 告警"
 	value := event.TriggerValue
 	observedAt := event.StartedAt
 	if job.Kind == "recovery" {
-		icon, heading = "✅", "TinyProbe 已恢复"
+		icon, heading = "✅", "tinymonitor 已恢复"
 		if event.RecoveryValue != nil {
 			value = *event.RecoveryValue
 		}
@@ -116,7 +116,7 @@ func formatMessage(job storage.NotificationJob, dashboardURL string) string {
 		lines = append(lines, "持续："+formatDuration(event.RecoveredAt.Sub(event.StartedAt)))
 	}
 	if dashboardURL != "" {
-		lines = append(lines, "打开 TinyProbe："+dashboardURL+"/#/nodes/"+url.PathEscape(event.NodeID)+"?range="+eventRange(event)+"&alert="+fmt.Sprint(event.ID))
+		lines = append(lines, "打开 tinymonitor："+dashboardURL+"/#/nodes/"+url.PathEscape(event.NodeID)+"?range="+eventRange(event)+"&alert="+fmt.Sprint(event.ID))
 	}
 	return strings.Join(lines, "\n")
 }

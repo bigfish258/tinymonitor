@@ -62,7 +62,7 @@ type agentDoctorEnvironment interface {
 
 func runWithDependencies(ctx context.Context, args []string, stdout, stderr io.Writer, deps dependencies) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: tinyprobe-agent <validate|doctor|probe-once|run|uninstall> [options]")
+		fmt.Fprintln(stderr, "usage: tinyprobe-agent <validate|doctor|probe-once|run|targets|uninstall> [options]")
 		return 2
 	}
 
@@ -75,6 +75,8 @@ func runWithDependencies(ctx context.Context, args []string, stdout, stderr io.W
 		return runProbeOnce(ctx, args[1:], stdout, stderr, deps)
 	case "run":
 		return runContinuous(ctx, args[1:], stdout, stderr, deps)
+	case "targets":
+		return runTargets(ctx, args[1:], stdout, stderr)
 	case "uninstall":
 		flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 		flags.SetOutput(stderr)
@@ -99,6 +101,46 @@ func runWithDependencies(ctx context.Context, args []string, stdout, stderr io.W
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 		return 2
 	}
+}
+
+func runTargets(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("targets add", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "用法：tinyprobe-agent targets add --agent-id NODE --id TARGET --address IP_OR_DOMAIN")
+	}
+	agentID := flags.String("agent-id", "", "面板所选节点的 ID")
+	id := flags.String("id", "", "探测目标 ID")
+	address := flags.String("address", "", "探测 IP 或域名")
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		flags.Usage()
+		return 0
+	}
+	if len(args) == 0 || args[0] != "add" {
+		flags.Usage()
+		return 2
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 || *agentID == "" || *id == "" || *address == "" {
+		flags.Usage()
+		return 2
+	}
+	changed, err := addAgentTarget(ctx, *agentID, agentconfig.Target{ID: *id, Address: *address})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if changed {
+		fmt.Fprintf(stdout, "已添加 %s，Agent 已重启。请等下一批上报后在面板查看。\n", *id)
+	} else {
+		fmt.Fprintf(stdout, "目标 %s 已存在，配置和服务无需更新。\n", *id)
+	}
+	return 0
 }
 
 type doctorCheck struct {

@@ -1,5 +1,5 @@
 [Unit]
-Description=TinyProbe authenticated HTTPS entrance
+Description=tinymonitor authenticated HTTPS entrance
 After=network.target tinyprobe-hub.service
 
 [Service]

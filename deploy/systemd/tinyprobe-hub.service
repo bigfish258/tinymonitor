@@ -1,5 +1,5 @@
 [Unit]
-Description=TinyProbe private monitoring hub
+Description=tinymonitor private monitoring hub
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=60

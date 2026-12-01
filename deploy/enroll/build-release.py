@@ -30,7 +30,7 @@ for arch in ['amd64','arm64']:
 shutil.copyfile(root/'deploy/systemd/tinyprobe-agent.service',out/'tinyprobe-agent.service')
 (out/'THIRD_PARTY_NOTICES').write_bytes(
     (root/'THIRD_PARTY_NOTICES').read_bytes()
-    + b'\nTinyProbe project license (MIT)\n\n' + (root/'LICENSE').read_bytes()
+    + b'\ntinymonitor project license (MIT)\n\n' + (root/'LICENSE').read_bytes()
 )
 (out/'install.sh').write_text((root/'deploy/enroll/install.sh.in').read_text().replace('@@PUBLIC_URL@@',origin).replace('@@VERSION@@',release_path))
 files={path.name:{'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'size':path.stat().st_size} for path in out.iterdir() if path.is_file()}

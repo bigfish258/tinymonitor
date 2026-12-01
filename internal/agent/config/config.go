@@ -18,7 +18,7 @@ import (
 	"tinyprobe/internal/protocol"
 )
 
-const maxConfigBytes = 64 << 10
+const MaxConfigBytes = 64 << 10
 
 var domainLabelPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -81,11 +81,21 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("stat config: %w", err)
 	}
-	if info.Size() > maxConfigBytes {
-		return Config{}, fmt.Errorf("config exceeds %d bytes", maxConfigBytes)
+	if info.Size() > MaxConfigBytes {
+		return Config{}, fmt.Errorf("config exceeds %d bytes", MaxConfigBytes)
 	}
+	return decodeConfig(io.LimitReader(file, MaxConfigBytes))
+}
 
-	decoder := json.NewDecoder(io.LimitReader(file, maxConfigBytes))
+func Parse(payload []byte) (Config, error) {
+	if len(payload) > MaxConfigBytes {
+		return Config{}, fmt.Errorf("config exceeds %d bytes", MaxConfigBytes)
+	}
+	return decodeConfig(bytes.NewReader(payload))
+}
+
+func decodeConfig(data io.Reader) (Config, error) {
+	decoder := json.NewDecoder(data)
 	decoder.DisallowUnknownFields()
 	var cfg Config
 	if err := decoder.Decode(&cfg); err != nil {

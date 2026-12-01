@@ -1,5 +1,5 @@
 [Unit]
-Description=Check TinyProbe short-lived IP certificate every six hours
+Description=Check tinymonitor short-lived IP certificate every six hours
 
 [Timer]
 OnCalendar=*-*-* 00,06,12,18:00:00

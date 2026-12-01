@@ -26,6 +26,12 @@ func TestSettingsExistingConfigRequiresTestBeforeResume(t *testing.T) {
 		if request.URL.Path != "/bot123456789:local_test_token_123456/sendMessage" {
 			t.Fatalf("unexpected Telegram path: %s", request.URL.Path)
 		}
+		if err := request.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if got := request.Form.Get("text"); got != "tinymonitor 测试通知：此会话可以接收消息。" {
+			t.Fatalf("test notification = %q", got)
+		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
 	})}
 

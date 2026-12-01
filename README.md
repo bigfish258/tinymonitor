@@ -1,45 +1,67 @@
 # tinymonitor
 
-在自己的 VPS 上运行 Hub，用网页查看各节点的延迟、ICMP 未响应比例、逐跳线路、资源占用和每日流量。每台被观测的 VPS 运行一个 Agent，向你的 Hub 上报。只有一台 VPS 时，可以让它同时承担两种角色。
+tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS 上运行一个 Agent，由它向 Hub 上报。打开 Hub 面板，可以看节点在线状态、延迟、ICMP 未响应比例、逐跳线路、资源占用和每日流量。手头只有一台 VPS 时，Hub 和 Agent 可以装在同一台上。
 
-`v0.1.0` 的发行包、程序、服务、系统账户和配置路径沿用 `tinyprobe` 标识，操作时请按文中的名称执行。
+发行包、程序、服务、系统账户和配置路径使用 `tinyprobe` 标识。复制命令时请保留这些名称。
 
 ## 安装 Hub
 
-准备一台空白 Linux VPS，使用 root 交互终端。支持使用 systemd 的 Debian 12、Debian 13 和 Ubuntu 24.04，提供 amd64、arm64 二进制。执行前需要 `curl` 和系统信任的 HTTPS 根证书。`/opt` 与 `/var/lib` 各自所在分区至少留 512 MiB 可用空间。
+准备一台空白 VPS，系统为使用 systemd 的 Debian 12、Debian 13 或 Ubuntu 24.04，架构为 amd64 或 arm64。安装要用 root 交互终端、`curl` 和系统信任的 HTTPS 根证书。`/opt` 与 `/var/lib` 所在分区各需至少 512 MiB 可用空间。
 
-准备好公网 IPv4 或域名，在云防火墙和系统防火墙允许以下 TCP 入站。
+### 开放入站端口
+
+准备一个公网 IPv4 或域名，在云防火墙和系统防火墙允许以下 TCP 入站。
 
 | 端口 | 谁需要连接 | 用途 |
 | --- | --- | --- |
-| 80 | 公网证书颁发机构 | HTTP-01 首次签发与后续续期 |
-| 8443（默认） | 你的浏览器和 Agent | 面板登录、下载 Agent 和注册，可用 `--web-port` 修改 |
-| 9443（默认） | Agent | 向 Hub 上报，可用 `--ingest-port` 修改 |
+| 80 | Let’s Encrypt | HTTP-01 验证，用于首次签发和续期 |
+| 8443（默认） | 浏览器和 Agent | 登录面板、下载和注册 Agent，可用 `--web-port` 修改 |
+| 9443（默认） | Agent | 上报监控数据，可用 `--ingest-port` 修改 |
 
-在 Hub VPS 上执行以下 `v0.1.0` 安装命令。
+### 运行一键安装
+
+在准备作为 Hub 的空白 VPS 上执行 `v0.1.1` 安装命令。
 
 ```bash
-bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.0/install.sh | bash -s -- --address auto --accept-acme-terms'
+bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.1/install.sh | bash -s -- --address auto --accept-acme-terms'
 ```
 
-`--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。需要手动指定时，给 `--address` 传入公网 IPv4 或域名，端口用 `--web-port` 和 `--ingest-port` 单独指定。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。受限端口、域名和 `--dry-run` 的配置见[安装选项](deploy/hub/README.md#安装前)。
+`--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。用域名或手动指定 IPv4 时，把 `auto` 换成对应地址。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。自选端口、域名和预检的用法见 [Hub 安装选项](deploy/hub/README.md#安装前)。
 
-1. 核对安装器显示的地址和端口，输入 `yes`，再输入两次独立的面板密码，至少 16 个字符。
-2. 打开安装完成时显示的 HTTPS 地址，以 `dashboard` 和刚设置的密码登录。初始面板有 0 个节点。
-3. 在「节点接入」填写名称，复制页面生成的命令，在要观测的 VPS 上执行，并按终端提示输入一次性接入码。同机安装时另开一个终端即可。回到「节点总览」看到该节点在线且最后上报时间更新，就能开始看数据。
+1. 核对安装器显示的地址和端口，输入 `yes`。再输入两次独立的面板密码，至少 16 个字符。
+2. 打开安装器打印的 HTTPS 地址，用 `dashboard` 和刚设置的密码登录。新 Hub 初始有 0 个节点。
+3. 在「节点接入」填写节点名称。将生成的命令复制到要监控的 VPS，在终端按提示输入一次性接入码。同机安装时，另开一个终端即可。
+4. 回到「节点总览」。节点显示在线，且最后上报时间更新，就可以开始看数据。
 
-如果首次申请证书失败，终端会给出日志位置。若日志显示 HTTP-01 连不上，请放行公网 TCP 80，确认后重跑原安装命令，再输入面板密码。[首装失败后重试](deploy/hub/README.md#retry-first-certificate)
+首次签发失败时，先查看安装器给出的日志。若 HTTP-01 连不上，放行公网 TCP 80，再在同一台 VPS 上重跑原命令。[首装失败后重试](deploy/hub/README.md#retry-first-certificate)
 
-`v0.1.0` 的公开附件已通过匿名下载与 SHA256 校验。在空白 Debian 13 amd64 VPS 上，已按本页命令验证公网 IPv4 安装、HTTPS 登录和同机 Agent 首报。此前的实机验收也验证了手动触发证书续期及换证后继续上报。跨 VPS 上报和定时器自动触发续期仍待验证。Agent 遇到上报地址重定向会停止本次上报，本地已验证正常入库及 307、308 两种跳转。构建附件、域名要求和服务检查见 [Hub 安装说明](deploy/hub/README.md)。
+首装器检测到已有 Hub 会退出。已有 Agent 可走[通用升级](deploy/upgrade/README.md)。Hub 原地升级目前完成了本地维护演练，尚无一键升级入口。
+
+### 已验证的安装场景
+
+`v0.1.1` 已在本地 Debian 13 arm64 验证 Hub 安装、HTTPS 登录、同机 Agent 首报和添加探测目标。测试 HTTPS 使用本地证书。公网 IPv4 首装、HTTPS 登录和同机 Agent 首报曾在空白 Debian 13 amd64 VPS 用 `v0.1.0` 验证，也在实机验证过手动触发续期和换证后继续上报。跨 VPS 上报及定时器自动续期待实机验收。[Hub 安装与服务检查](deploy/hub/README.md)
+
+## 默认观测范围
+
+每台新接入的 VPS 初始探测 4 个地址，包括 3 个重庆联通参考地址和 1 个公共 DNS 地址。「地区线路参考」按重庆、北京、上海、广州展示电信、联通、移动。首装只给重庆联通对应的格子提供目标，其余 11 格需要在 VPS 添加对应目标后才会接入。[默认目标与地区页](deploy/enroll/README.md#默认探测目标)
 
 ## 默认会发出哪些请求
 
-- 新注册的 Agent 默认对三个重庆联通公共参考地址和一个公共 DNS 地址做 ICMP 探测，采样间隔为 5 秒，启动后采集一次逐跳快照。这些观测反映 VPS 到公共目标的质量。部署前确认目标适合你测量，并检查服务商的探测使用约定。
-- **Hub 的 IP 归属查询**在新安装时默认开启。登录后即使只打开首页「节点总览」，页面在后台预加载节点详情时也可能触发查询。Hub 会按需将该节点的公网出口 IP、所选线路上的公网跳点 IP 逐个发给 `ipwho.is`，查询 ASN 和地区。
-- **Linux Agent 的公网出口查询**独立运行。Agent 每次启动（包括服务重启）都会尝试访问一次 `api.ipify.org`，获取该服务看到的出口 IPv4。将 Hub 的 `ip_lookup_enabled` 设为 `false` 只会关闭 Hub 对 `ipwho.is` 的查询，Agent 仍会在启动时查询自己的出口。
-- 监控数据保存在你自己的 Hub。Telegram 推送和 VPS 到 Mac 的按需测速均须另外配置。
+- **Agent 探测。** 默认每 5 秒对三个重庆联通参考地址和一个公共 DNS 地址做 ICMP 探测，启动后采集一轮逐跳快照。这些数据描述 VPS 到公共目标的线路。部署前请核对目标用途和服务商的探测约定。
+- **Hub 查询 ASN 和地区。** 新装默认开启。打开「节点总览」时，后台预加载节点详情也可能触发查询。Hub 会按需将节点的公网出口 IP 和选中线路的公网跳点 IP 逐个发给 `ipwho.is`。把 Hub 的 `ip_lookup_enabled` 设为 `false` 可关闭这项查询。
+- **Linux Agent 查询公网出口。** Agent 每次启动或重启时，都会单独尝试访问一次 `api.ipify.org`，读取该服务看到的出口 IPv4。Hub 的 `ip_lookup_enabled` 只管上一项。
+- **Agent 上报。** 监控数据写入自己的 Hub。遇到上报地址重定向时，Agent 会终止本次请求。本地已核对正常上报入库，以及收到 307 和 308 后不向重定向地址发送监控数据。
 
-已有 Agent 更换 Hub 见[重新接入说明](deploy/enroll/README.md)。保留身份和探测目标、只更新 Agent 程序见[通用升级说明](deploy/upgrade/README.md)。按需测速的独立组件见[测速说明](deploy/speedtest/README.md)。
+Telegram 推送和 VPS 到 Mac 的按需测速均需另行配置。
+
+## 日常维护
+
+| 任务 | 操作指南 |
+| --- | --- |
+| 接入一台 VPS，或把已有 Agent 接到新 Hub | [节点接入](deploy/enroll/README.md) |
+| 给一台已接入的 VPS 添加探测地址 | [自定义探测目标](deploy/enroll/README.md#custom-target) |
+| 保留节点身份和配置，只更新 Agent 程序 | [Agent 通用升级](deploy/upgrade/README.md) |
+| 测 VPS 到当前 Mac 的接收吞吐 | [本机实测](deploy/speedtest/README.md) |
 
 ## 许可证
 
@@ -47,8 +69,8 @@ tinymonitor 采用 [MIT](LICENSE)。随包程序使用的第三方组件、版�
 
 ## 卸载一台 VPS 的 Agent
 
-在要退役的 VPS 上运行 `sudo /usr/local/bin/tinyprobe-agent uninstall --apply`，即可停止上报，清除本机的 Agent 程序、服务、配置、密钥和安装记录。想先看清单，可省略 `--apply`。Hub 上的历史仍可查看。以后重新接入这台 VPS 时，从「节点接入」生成新的接入码。[完整清理范围](deploy/enroll/README.md#uninstall-agent)
+在要退役的 VPS 上运行 `sudo /usr/local/bin/tinyprobe-agent uninstall` 查看清理范围。确认后加上 `--apply`，停止上报并移除本机的 Agent。历史保存在 Hub 上。下次接入这台 VPS 时，从「节点接入」生成新的接入码。[完整清理范围](deploy/enroll/README.md#uninstall-agent)
 
 ## 完全卸载 Hub
 
-在 Hub 主机运行 `sudo /usr/local/bin/tinyprobe-hub uninstall` 预览。确认可以清空本机历史、节点接入记录和证书私钥后，使用 `sudo /usr/local/bin/tinyprobe-hub uninstall --apply`。同机 Agent 仍按原配置运行，重装的 Hub 从空数据库开始。[卸载范围和中断恢复](deploy/hub/README.md#完全卸载-hub)
+在 Hub 主机运行 `sudo /usr/local/bin/tinyprobe-hub uninstall` 预览。确认可清空监控历史、节点接入记录和证书私钥后，运行 `sudo /usr/local/bin/tinyprobe-hub uninstall --apply`。重装的 Hub 从空数据库开始。[卸载范围和中断恢复](deploy/hub/README.md#完全卸载-hub)

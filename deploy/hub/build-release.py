@@ -40,7 +40,7 @@ def build_bundle(out):
     for name,path in SOURCES.items():shutil.copyfile(ROOT/path,out/name)
     (out/'THIRD_PARTY_NOTICES').write_bytes(
         (ROOT/'THIRD_PARTY_NOTICES').read_bytes()
-        + b'\nTinyProbe project license (MIT)\n\n' + (ROOT/'LICENSE').read_bytes()
+        + b'\ntinymonitor project license (MIT)\n\n' + (ROOT/'LICENSE').read_bytes()
     )
     for arch in ['amd64','arm64']:
         env=dict(os.environ,CGO_ENABLED='0',GOOS='linux',GOARCH=arch)

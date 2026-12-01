@@ -23,14 +23,14 @@ const (
 	pingRuntime    = "/proc/sys/net/ipv4/ping_group_range"
 )
 
-// 只接受首装、重新接入和升级器实际使用的文件名，包括原子写入的临时文件。
+// 只接受安装、配置和升级流程使用的文件，包括原子写入的临时文件。
 var (
 	tempSuffix     = regexp.MustCompile(`\.new-[a-f0-9]{16}$`)
 	configFile     = regexp.MustCompile(`^(rejoin-[a-f0-9]{32}/)?(agent\.json|agent\.key|hub-ca\.pem)$`)
 	rejoinFolder   = regexp.MustCompile(`^rejoin-[a-f0-9]{32}$`)
 	regionBackup   = regexp.MustCompile(`^agent\.json\.before-regions\.[A-Za-z0-9]{8}$`)
 	regionWork     = regexp.MustCompile(`^\.region-update\.[A-Za-z0-9]{8}$`)
-	installFile    = regexp.MustCompile(`^(state\.json|install\.lock|ping-group-range\.before|rejoin\.json|rejoin-history-[a-f0-9]{32}\.json|state\.before-code-[a-f0-9]{16}\.json)$`)
+	installFile    = regexp.MustCompile(`^(state\.json|install\.lock|ping-group-range\.before|targets-add\.json|rejoin\.json|rejoin-history-[a-f0-9]{32}\.json|state\.before-code-[a-f0-9]{16}\.json)$`)
 	upgradeVersion = regexp.MustCompile(`^[0-9]{8}(-[a-zA-Z0-9]+)*$`)
 )
 

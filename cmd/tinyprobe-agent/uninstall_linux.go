@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,9 @@ const (
 	unitPath    = unitDir + "/" + agentUnit
 	bootLink    = unitDir + "/multi-user.target.wants/" + agentUnit
 	installDir  = "/etc/tinyprobe-install"
+
+	// The published v0.1.0 unit remains on hosts upgraded in place.
+	agentV010UnitSHA256 = "2a10384c445314e209617162e41c4e42bb9a6eb1859e039557d8a0edabc7799a"
 )
 
 // All paths are fixed by the installer. Never follow a path from a node config or journal.
@@ -118,7 +122,7 @@ func installedUnit() (bool, error) {
 		return false, fmt.Errorf("服务文件类型或权限不符：%s", unitPath)
 	}
 	data, err := os.ReadFile(unitPath)
-	if err == nil && string(data) != systemd.AgentUnit {
+	if err == nil && string(data) != systemd.AgentUnit && fmt.Sprintf("%x", sha256.Sum256(data)) != agentV010UnitSHA256 {
 		err = fmt.Errorf("服务文件已被修改，请先核对 %s", unitPath)
 	}
 	return err == nil, err
@@ -214,7 +218,7 @@ func uninstallAgent(ctx context.Context, out io.Writer, apply bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "本机 Agent 完全卸载清单")
+	fmt.Fprintln(out, "本机 tinymonitor Agent 完全卸载清单")
 	if hasLink {
 		fmt.Fprintln(out, "将删除开机链接", bootLink)
 	}
@@ -308,6 +312,6 @@ func uninstallAgent(ctx context.Context, out io.Writer, apply bool) error {
 			return err
 		}
 	}
-	fmt.Fprintln(out, "本机 Agent 已完全卸载。重新接入时，请在面板创建新节点并使用新的接入码。")
+	fmt.Fprintln(out, "本机 tinymonitor Agent 已完全卸载。重新接入时，请在面板创建新节点并使用新的接入码。")
 	return nil
 }

@@ -19,7 +19,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-RELEASE = '20261130-r3'
+RELEASE = '20261201-v0-1-1'
 NAMES = ('upgrade.sh', 'upgrade.py', 'common.py', 'manifest.json', 'THIRD_PARTY_NOTICES', 'agent-linux-amd64', 'agent-linux-arm64')
 DEST = Path('/opt/tinyprobe-agent-upgrade') / RELEASE
 STATE = Path('/var/lib/tinyprobe-upgrade-publish') / RELEASE
@@ -27,7 +27,7 @@ WEB = Path('/etc/tinyprobe-web/nginx.conf')
 PREFIX = '/agent-upgrade/' + RELEASE + '/'
 HUB_CONFIG = Path('/etc/tinyprobe-hub/hub.json')
 # 此发布器独立上传。固定同版本 upgrade.sh.in，替换实例地址和 manifest 摘要后核对整个入口。
-BOOTSTRAP_TEMPLATE_SHA256 = '751debd4be55014a051c28093cc2ad009e6e6be0c84bd3f0881045861e72e422'
+BOOTSTRAP_TEMPLATE_SHA256 = 'bb20a7c4bac4f986f6a1726f32c3a96d3510064bca1b85f0fa0804dc182e0d4c'
 
 
 class Error(Exception):

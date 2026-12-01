@@ -1,5 +1,5 @@
 [Unit]
-Description=Renew and verify TinyProbe HTTPS certificates
+Description=Renew and verify tinymonitor HTTPS certificates
 After=network-online.target tinyprobe-web.service
 Wants=network-online.target
 

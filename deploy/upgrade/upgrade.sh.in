@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-base='@@PUBLIC_URL@@/agent-upgrade/20261130-r3'
+base='@@PUBLIC_URL@@/agent-upgrade/20261201-v0-1-1'
 [[ $(id -u) == 0 ]] || { echo '请在 VPS 的 root 终端执行。' >&2; exit 1; }
 [[ $(uname -s) == Linux && -x /usr/bin/systemctl ]] || { echo '仅支持 Linux systemd Agent。' >&2; exit 1; }
 command -v python3 >/dev/null || { echo '需要已有安装使用的 python3；本命令不自动安装依赖。' >&2; exit 1; }
@@ -12,7 +12,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export PYTHONDONTWRITEBYTECODE=1
-echo '升级 Agent 和随包声明，保留现有身份、目标、密钥和服务参数。'
+echo '升级 tinymonitor Agent 和随包声明，保留现有身份、目标、密钥和服务参数。'
 for name in manifest.json upgrade.py common.py THIRD_PARTY_NOTICES "agent-linux-$arch"; do
     curl --proto '=https' --tlsv1.2 -fsS --retry 2 --connect-timeout 10 --max-time 180 "$base/$name" -o "$work/$name"
 done
@@ -23,7 +23,7 @@ if hashlib.sha256(raw).hexdigest()!='@@MANIFEST_SHA@@':
     raise SystemExit('固定发行摘要不匹配，未执行升级。')
 m=json.loads(raw)
 names={'upgrade.py','common.py','THIRD_PARTY_NOTICES','agent-linux-amd64','agent-linux-arm64'}
-if m.get('version')!='20261130-r3' or set(m.get('files',{}))!=names:
+if m.get('version')!='20261201-v0-1-1' or set(m.get('files',{}))!=names:
     raise SystemExit('固定发行文件清单不匹配。')
 for name in ['upgrade.py','common.py','THIRD_PARTY_NOTICES','agent-linux-'+sys.argv[2]]:
     data=(p/name).read_bytes();item=m['files'][name]

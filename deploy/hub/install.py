@@ -531,7 +531,7 @@ def main():
             save_state('failed',domain,ownership)
             print('安装未完成，本次 Hub/web 已尝试停用。保留现场在 /var/lib/tinyprobe-hub-install；不会自动覆盖重装，也不会删除 Agent。',file=sys.stderr)
             raise
-        print('安装完成：'+origin+'\n用户名：dashboard；密码为刚才输入的独立密码。\n打开页面 → 新增节点。新 Hub 初始 0 节点；原 Agent 未迁入且不会被覆盖。Telegram 未启用。')
+        print('tinymonitor Hub 安装完成：'+origin+'\n用户名：dashboard；密码为刚才输入的独立密码。\n打开页面 → 新增节点。新 Hub 初始 0 节点；原 Agent 未迁入且不会被覆盖。Telegram 未启用。')
     finally:os.close(lock)
 
 if __name__=='__main__':

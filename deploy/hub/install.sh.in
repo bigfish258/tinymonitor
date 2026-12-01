@@ -16,7 +16,7 @@ main() {
       done
     fi
     [[ -r /dev/tty ]] || { echo '需要交互终端。' >&2; return 1; }
-    if [[ $mode == install ]]; then echo '全新安装 TinyProbe Hub；不会迁移旧数据或覆盖已有 Hub / Agent。'; else echo '仅补齐已有 Hub 下载站，不重装或升级应用。'; fi
+    if [[ $mode == install ]]; then echo '全新安装 tinymonitor Hub；不会迁移旧数据或覆盖已有 Hub / Agent。'; else echo '仅补齐已有 Hub 下载站，不重装或升级应用。'; fi
     read -r -p '下载并校验固定发行包？[y/N] ' answer </dev/tty
     [[ $answer == y || $answer == Y ]] || return 1
     command -v curl >/dev/null || { echo '请先安装 curl。' >&2; return 1; }

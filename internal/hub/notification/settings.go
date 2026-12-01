@@ -236,7 +236,7 @@ func (settings *Settings) action(ctx context.Context, input settingsRequest) (an
 }
 
 func (settings *Settings) sendTest(ctx context.Context, token, chat string) *settingsFailure {
-	return settings.call(ctx, token, "sendMessage", url.Values{"chat_id": {chat}, "text": {"TinyProbe 测试通知：此会话可以接收消息。"}}, nil)
+	return settings.call(ctx, token, "sendMessage", url.Values{"chat_id": {chat}, "text": {"tinymonitor 测试通知：此会话可以接收消息。"}}, nil)
 }
 
 func (settings *Settings) call(ctx context.Context, token, method string, form url.Values, out any) *settingsFailure {

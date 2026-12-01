@@ -1,5 +1,5 @@
 [Unit]
-Description=TinyProbe read-only monitoring agent
+Description=tinymonitor read-only monitoring agent
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=60

@@ -411,7 +411,7 @@ def uninstall(apply):
             verify_tree(path, owners)
         files = system_files(own["units"], resumed)
         no_mounts(tuple(files))
-        print("将永久删除本机 Hub 的历史、节点注册与认证数据、面板配置、证书私钥及续期任务。", flush=True)
+        print("将永久删除本机 tinymonitor Hub 的历史、节点注册与认证数据、面板配置、证书私钥及续期任务。", flush=True)
         for path in (*plan, *files, BINARY, STATE):
             if exists(path):
                 print("  " + str(path))
@@ -458,7 +458,7 @@ def uninstall(apply):
                 command("/usr/sbin/groupdel", name)
         BINARY.unlink(missing_ok=True)
         shutil.rmtree(STATE)
-        print("TinyProbe Hub 已完全卸载。可以重新运行首装命令。", flush=True)
+        print("tinymonitor Hub 已完全卸载。可以重新运行首装命令。", flush=True)
 
 
 def main():

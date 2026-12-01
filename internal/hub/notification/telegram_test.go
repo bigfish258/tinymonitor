@@ -31,13 +31,33 @@ func TestTelegramSenderPostsTriggerAndRecoveryWithoutLeakingResponse(t *testing.
 	job := storage.NotificationJob{Kind: "recovery", Event: storage.AlertEvent{ID: 7, RuleType: "p95", NodeID: "tokyo-01", DisplayName: "东京主节点", TargetID: "return-path", StartedAt: now, RecoveredAt: &recovered, TriggerValue: 300, RecoveryValue: &recoveryValue, Threshold: 250, LastObservedAt: recovered}}
 	sender := NewTelegramSender("123456789:secret-token", "-100123", "http://127.0.0.1:4312", client)
 	sender.baseURL = "https://telegram.test"
+	trigger := storage.NotificationJob{Kind: "trigger", Event: storage.AlertEvent{ID: 6, RuleType: "offline", NodeID: "tokyo-01", DisplayName: "东京主节点", StartedAt: now, LastObservedAt: now}}
+	if err := sender.Send(context.Background(), trigger); err != nil {
+		t.Fatalf("Send trigger returned error: %v", err)
+	}
+	for _, expected := range []string{"tinymonitor 告警", "节点离线", "打开 tinymonitor"} {
+		if !strings.Contains(receivedText, expected) {
+			t.Fatalf("trigger missing %q: %s", expected, receivedText)
+		}
+	}
+	offlineRecovery := trigger
+	offlineRecovery.Kind = "recovery"
+	offlineRecovery.Event.RecoveredAt = &recovered
+	if err := sender.Send(context.Background(), offlineRecovery); err != nil {
+		t.Fatalf("Send offline recovery returned error: %v", err)
+	}
+	if !strings.HasPrefix(receivedText, "✅ tinymonitor 已恢复\n") ||
+		!strings.Contains(receivedText, "规则：节点离线\n") ||
+		!strings.Contains(receivedText, "打开 tinymonitor") {
+		t.Fatalf("unexpected offline recovery: %s", receivedText)
+	}
 	if err := sender.Send(context.Background(), job); err != nil {
 		t.Fatalf("Send returned error: %v", err)
 	}
 	if receivedPath != "/bot123456789:secret-token/sendMessage" {
 		t.Fatalf("request path = %q", receivedPath)
 	}
-	for _, expected := range []string{"TinyProbe 已恢复", "东京主节点", "P95 延迟", "持续：12 分钟", "#/nodes/tokyo-01?range=1h&alert=7"} {
+	for _, expected := range []string{"tinymonitor 已恢复", "东京主节点", "P95 延迟", "持续：12 分钟", "打开 tinymonitor", "#/nodes/tokyo-01?range=1h&alert=7"} {
 		if !strings.Contains(receivedText, expected) {
 			t.Fatalf("message missing %q: %s", expected, receivedText)
 		}

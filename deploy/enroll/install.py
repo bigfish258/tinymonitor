@@ -44,7 +44,7 @@ def acquire_lock(state_dir):
         if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o600:
             raise InstallError('安装锁文件权限不安全。')
         try: fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError: raise InstallError('另一个 TinyProbe 安装正在运行，请等待它结束。') from None
+        except BlockingIOError: raise InstallError('另一个 tinymonitor 安装正在运行，请等待它结束。') from None
         return fd
     except BaseException:
         os.close(fd)
@@ -176,7 +176,7 @@ def main():
     lock_fd=acquire_lock(state_dir)
     atexit.register(os.close,lock_fd)
     if not state_path.exists():
-        if config_dir.exists() or config_dir.is_symlink() or binary_path.exists() or binary_path.is_symlink() or service_path.exists() or service_path.is_symlink(): raise InstallError('已有 TinyProbe 安装或同名文件；此命令仅接入新机器，不覆盖现有安装。')
+        if config_dir.exists() or config_dir.is_symlink() or binary_path.exists() or binary_path.is_symlink() or service_path.exists() or service_path.is_symlink(): raise InstallError('已有 tinymonitor 安装或同名文件；此命令仅接入新机器，不覆盖现有安装。')
         try: pwd.getpwnam('tinyprobe')
         except KeyError: pass
         else: raise InstallError('已有 tinyprobe 用户，拒绝接管不明用户。')
