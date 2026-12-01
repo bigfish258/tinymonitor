@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 离线演示，使用 tinymonitor v0.1.5，MIT -->
+<!-- 离线演示，使用 tinymonitor v0.1.6，MIT -->
 <html lang="zh-CN" data-theme="warm">
 <head>
   <meta charset="utf-8">
@@ -413,9 +413,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 }
 
 .demo-notice{padding:6px 12px;background:var(--raised);color:var(--muted);text-align:center;font-size:12px;line-height:1.45}.demo-notice strong{color:var(--text)}
-.compare-controls .compare-toolbar{flex-wrap:wrap;gap:10px 14px}
+.compare-controls .compare-toolbar{align-items:flex-end;flex-wrap:wrap;gap:10px 14px}
 .compare-target-field{flex:1 1 310px;min-width:0;max-width:min(460px,100%);font-size:12px}
-.compare-target-field .filter-select{width:100%;min-width:0;min-height:44px;padding-right:24px;font:inherit;font-size:14px}
+.compare-target-field .filter-select{width:100%;min-width:0;min-height:48px;padding-right:24px;font:inherit;font-size:14px}
 .compare-controls :is(.metric-tab,.range-button){min-height:38px}
 .compare-node-filter{padding:0 18px 8px;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:13px}
 .compare-node-filter summary{width:fit-content;padding:10px 4px;cursor:pointer;color:var(--blue)}
@@ -471,7 +471,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
     const observed = time(online ? 25_000 : 142 * minute);
     return {
       node_id:id, display_name:name, region_label:region, online, revoked:false, active_alerts:alerts,
-      last_seen_at:observed, agent_version:'v0.1.5-demo', config_digest:'演示配置', known_targets:known,
+      last_seen_at:observed, agent_version:'v0.1.6-demo', config_digest:'演示配置', known_targets:known,
       system:{cpu_percent:cpu,memory_used_bytes:[390,650,490][index]*mib,memory_total_bytes:2048*mib,
         swap_used_bytes:0,swap_total_bytes:0,disk_used_bytes:(8+index*3)*1024*mib,disk_total_bytes:64*1024*mib,
         rx_bytes:(1280+index*200)*mib,tx_bytes:(710+index*170)*mib},

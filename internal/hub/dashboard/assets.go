@@ -1041,9 +1041,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .appearance-actions .appearance-save:hover:not(:disabled){background:var(--accent-hover)}
 .appearance-actions .button:disabled{opacity:.55;cursor:default}
 .appearance-status{margin:0;color:var(--muted);font-size:13px}
-.compare-controls .compare-toolbar{flex-wrap:wrap;gap:10px 14px}
+.compare-controls .compare-toolbar{align-items:flex-end;flex-wrap:wrap;gap:10px 14px}
 .compare-target-field{flex:1 1 310px;min-width:0;max-width:min(460px,100%);font-size:12px}
-.compare-target-field .filter-select{width:100%;min-width:0;min-height:44px;padding-right:24px;font:inherit;font-size:14px}
+.compare-target-field .filter-select{width:100%;min-width:0;min-height:48px;padding-right:24px;font:inherit;font-size:14px}
 .compare-controls :is(.metric-tab,.range-button){min-height:38px}
 .compare-node-filter{padding:0 18px 8px;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:13px}
 .compare-node-filter summary{width:fit-content;padding:10px 4px;cursor:pointer;color:var(--blue)}
