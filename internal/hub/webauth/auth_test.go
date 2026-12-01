@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"tinyprobe/internal/hub/appearance"
 )
 
 func testAuth(t *testing.T) *Auth {
@@ -48,6 +49,62 @@ func call(handler http.Handler, method, path, body, origin string, cookie *http.
 	result := httptest.NewRecorder()
 	handler.ServeHTTP(result, request)
 	return result
+}
+
+func TestAppearanceUsesLoginAndPersistsEscapedText(t *testing.T) {
+	const path = "/api/admin/v1/appearance"
+	const origin = "https://probe.example:8443"
+	const update = `{"site_name":"  <b>测试台</b>  ","theme":"night"}`
+	file := filepath.Join(t.TempDir(), "appearance.json")
+	prefs, err := appearance.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := testAuth(t)
+	auth.Appearance = prefs
+	mux := http.NewServeMux()
+	mux.Handle(path, prefs)
+	handler := auth.Wrap(mux)
+
+	initial := call(handler, "GET", "/login", "", "", nil)
+	if !strings.Contains(initial.Body.String(), `data-theme="warm"`) || !strings.Contains(initial.Body.String(), "登录 · tinymonitor") {
+		t.Fatal("old Hub without appearance settings should render the defaults")
+	}
+	if got := call(handler, "PUT", path, update, origin, nil).Code; got != 401 {
+		t.Fatalf("anonymous write: %d", got)
+	}
+	login := call(handler, "POST", "/api/auth/login", `{"username":"dashboard","password":"test-only-password"}`, origin, nil)
+	if login.Code != 204 {
+		t.Fatalf("login: %d", login.Code)
+	}
+	cookie := login.Result().Cookies()[0]
+	if got := call(handler, "PUT", path, update, "https://other.example", cookie).Code; got != 403 {
+		t.Fatalf("cross-origin write: %d", got)
+	}
+	for _, invalid := range []string{
+		`{"site_name":"","theme":"custom"}`, `{"site_name":"` + strings.Repeat("川", 41) + `","theme":"warm"}`,
+		`{"theme":"warm"} {}`, `{"theme":"sea","extra":1}`,
+	} {
+		if got := call(handler, "PUT", path, invalid, origin, cookie).Code; got != 400 {
+			t.Fatalf("invalid settings: %d", got)
+		}
+	}
+	if got := call(handler, "PUT", path, update, origin, cookie).Code; got != 200 {
+		t.Fatalf("same-origin write: %d", got)
+	}
+	reopened, err := appearance.Open(file)
+	if err != nil || reopened.Page().Name() != "<b>测试台</b>" || reopened.Page().Theme != "night" {
+		t.Fatalf("could not reopen saved appearance: %v", err)
+	}
+	auth.Appearance = reopened
+	anonymous := call(handler, "GET", "/login", "", "", nil).Body.String()
+	if !strings.Contains(anonymous, `data-theme="night"`) || !strings.Contains(anonymous, "登录 · &lt;b&gt;测试台&lt;/b&gt;") || strings.Contains(anonymous, "<b>测试台</b>") {
+		t.Fatal("anonymous first response did not render escaped saved appearance")
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("appearance file is not private")
+	}
 }
 
 func TestLoginSessionAndProtection(t *testing.T) {

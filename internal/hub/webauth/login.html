@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>登录 · tinymonitor</title><link rel="stylesheet" href="/assets/login.css"><script src="/assets/login.js" defer></script></head>
-<body><main class="login-card"><a class="brand" href="/login">tinymonitor</a><p class="eyebrow">PRIVATE OBSERVATORY</p><h1>登录面板</h1><p class="intro">查看你的 VPS 与地区线路参考。</p>
+<html lang="zh-CN" data-theme="{{.Theme}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="{{.ColorScheme}}"><title>登录 · {{.Name}}</title><link rel="stylesheet" href="/assets/login.css"><script src="/assets/login.js" defer></script></head>
+<body><main class="login-card"><a class="brand" href="/login">{{.Name}}</a><p class="eyebrow">PRIVATE OBSERVATORY</p><h1>登录面板</h1><p class="intro">查看你的 VPS 与地区线路参考。</p>
 <form id="login-form" action="/api/auth/login" method="post">
 <label for="username">用户名</label><input id="username" name="username" autocomplete="username" maxlength="64" required autofocus>
 <label for="password">密码</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required><button id="toggle-password" type="button" aria-controls="password" aria-pressed="false">显示</button></div>

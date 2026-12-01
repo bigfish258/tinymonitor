@@ -52,6 +52,10 @@ let hold = false, holdDetails = false, holdCompare = false, holdAlerts = false, 
 const timers = new Map(); let timerID = 0;
 const sandbox = {document, URLSearchParams, AbortController, AbortSignal, location: {hash: '#/'},
   window: {devicePixelRatio: 1, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }},
+  getComputedStyle: () => ({getPropertyValue: token => {
+    assert.match(token,/^--(?:muted|line-soft|warn-bg|warn-line|series-[1-5])$/);
+    return '#254cda';
+  }}),
   ResizeObserver: class {observe() {} disconnect() {disconnected++;}},
   setTimeout: (fn, ms) => { timers.set(++timerID, {fn, ms}); return timerID; },
   clearTimeout: id => timers.delete(id),

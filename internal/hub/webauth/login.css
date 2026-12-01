@@ -1,8 +1,22 @@
-:root{color-scheme:dark;font-family:system-ui,-apple-system,"PingFang SC",sans-serif;color:#e8edf3;background:#0e141b}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px}.login-card{width:100%;max-width:420px;padding:32px;border:1px solid #2b3744;border-radius:18px;background:#17202a}.brand{font-size:24px;font-weight:700;color:inherit;text-decoration:none}.eyebrow{font-size:11px;letter-spacing:2px;color:#8997a6}h1{font-size:28px;margin:28px 0 10px}.intro,.footnote{color:#9aa8b6;line-height:1.6;font-size:14px}.footnote{font-size:12px;margin:24px 0 0}label{display:block;margin:22px 0 8px;font-size:14px}input{width:100%;min-width:0;padding:12px;border:1px solid #455465;border-radius:8px;background:#0e141b;color:inherit;font:inherit}input:focus-visible,button:focus-visible{outline:2px solid #83bfff;outline-offset:3px}.password-field{display:flex;gap:8px}.password-field button{padding:0 14px;background:#283747;color:#dbe8f5;border:1px solid #455465;border-radius:8px;white-space:nowrap}button{cursor:pointer;font:inherit}#submit{width:100%;padding:12px;margin-top:22px;border:0;border-radius:8px;background:#83bfff;color:#0e141b;font-weight:700}button:disabled{opacity:.65;cursor:wait}#message{color:#ffd091;font-size:14px;line-height:1.5} [hidden]{display:none!important}
-:root{color-scheme:light;color:#202b42;background:#f6f4ec}
-.login-card{border-color:#d7dbe4;background:#fffefa;box-shadow:0 6px 0 #ecdcff}
-.brand{display:flex;align-items:center;gap:12px}.brand:before{content:"";width:28px;height:28px;border-radius:8px;background:#254cda;box-shadow:5px -4px 0 #ffb76c}
-.eyebrow,.intro,.footnote{color:#53617a}h1{letter-spacing:-.04em}
-input{border-color:#c0c7d6;background:#f6f4ec}input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #254cda;outline-offset:3px}
-.password-field button{background:#e9eeff;color:#254cda;border-color:#c0c7d6}#submit{background:#254cda;color:white}#submit:hover{background:#1d3fb9}
-#message{color:#874400;background:#fff0d3;padding:12px;border-radius:9px}
+:root{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;color:var(--text);background:var(--bg)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px}
+.login-card{width:100%;max-width:420px;padding:32px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:0 6px 0 var(--metric-purple)}
+.brand{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none;font-size:24px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.brand:before{content:"";flex:0 0 28px;height:28px;border-radius:8px;background:var(--accent);box-shadow:5px -4px 0 var(--mark)}
+.eyebrow{font-size:11px;letter-spacing:2px;color:var(--muted)}
+h1{font-size:28px;margin:28px 0 10px;letter-spacing:-.04em}
+.intro,.footnote{color:var(--muted);line-height:1.6;font-size:14px}
+.footnote{font-size:12px;margin:24px 0 0}
+label{display:block;margin:22px 0 8px;font-size:14px}
+input{width:100%;min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.password-field{display:flex;gap:8px}
+.password-field button{padding:0 14px;background:var(--raised);color:var(--accent);border:1px solid var(--line);border-radius:8px;white-space:nowrap}
+button{cursor:pointer;font:inherit}
+#submit{width:100%;padding:12px;margin-top:22px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-weight:700}
+#submit:hover{background:var(--accent-hover)}
+button:disabled{opacity:.65;cursor:wait}
+#message{color:var(--amber);background:var(--warn-bg);padding:12px;border-radius:9px;font-size:14px;line-height:1.5}
+[hidden]{display:none!important}
+@media(max-width:420px){.login-card{padding:24px}}

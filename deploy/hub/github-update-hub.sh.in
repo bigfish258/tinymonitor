@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset TAR_OPTIONS
+
+main() {
+    if [[ $# != 0 ]]; then
+        echo '此命令不接收参数，请在运行 Hub 的 VPS 上直接执行。' >&2
+        return 1
+    fi
+    if [[ $(uname -s) != Linux || ! -d /run/systemd/system ]]; then
+        echo '请在使用 systemd 的 Hub VPS 上执行。' >&2
+        return 1
+    fi
+    if (( EUID != 0 )) && ! command -v sudo >/dev/null; then
+        echo '请从 root 终端执行，或为当前管理员使用 sudo。' >&2
+        return 1
+    fi
+
+    work=$(mktemp -d /tmp/tinymonitor-hub-download.XXXXXXXX)
+    trap 'rm -rf -- "$work"' EXIT
+    archive="$work/tinymonitor-hub-update.tar.gz"
+    curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 2 \
+        --max-time 180 --max-filesize 67108864 '@@ASSET_URL@@' -o "$archive"
+    if ! printf '%s  %s\n' '@@SHA256@@' "$archive" | sha256sum -c - >/dev/null; then
+        echo 'GitHub Hub 更新包 SHA256 校验失败，已停止更新。' >&2
+        return 1
+    fi
+    echo 'GitHub Hub 更新包 SHA256 校验通过。'
+    tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$work"
+    if (( EUID == 0 )); then
+        bash "$work/hub-update/update-hub.sh"
+    else
+        sudo bash "$work/hub-update/update-hub.sh"
+    fi
+}
+
+main "$@"

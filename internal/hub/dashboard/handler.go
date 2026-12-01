@@ -3,21 +3,27 @@ package dashboard
 import (
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"tinyprobe/internal/hub/appearance"
 	"tinyprobe/internal/hub/ipinfo"
 	"tinyprobe/internal/hub/storage"
 	"tinyprobe/internal/protocol"
 )
 
 type Handler struct {
-	store  *storage.Store
-	now    func() time.Time
-	IPInfo interface{ Lookup(string) ipinfo.Info }
+	store      *storage.Store
+	now        func() time.Time
+	IPInfo     interface{ Lookup(string) ipinfo.Info }
+	Appearance *appearance.Settings
 }
+
+var indexPage = template.Must(template.New("dashboard").Parse(indexHTML))
+var onlineTestPage = template.Must(template.New("speedtest").Parse(onlineTestHTML))
 
 func NewHandler(store *storage.Store, now func() time.Time) *Handler {
 	return &Handler{store: store, now: now}
@@ -36,11 +42,11 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	case "/local-test":
 		// 旧链接也使用统一导航，前端保留 node 参数及 task hash。
 		response.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; img-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'")
-		serveAsset(response, request, "text/html; charset=utf-8", indexHTML)
+		handler.Appearance.ServePage(response, request, indexPage)
 	case "/assets/online-test.html":
-		serveAsset(response, request, "text/html; charset=utf-8", onlineTestHTML)
+		handler.Appearance.ServePage(response, request, onlineTestPage)
 	case "/assets/online-test.css":
-		serveAsset(response, request, "text/css; charset=utf-8", onlineTestCSS)
+		serveAsset(response, request, "text/css; charset=utf-8", appearance.CSS+onlineTestCSS)
 	case "/assets/online-test.mjs":
 		serveAsset(response, request, "text/javascript; charset=utf-8", onlineTestJS)
 	case "/assets/local-test.css":
@@ -50,7 +56,7 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	case "/assets/iperf-result.mjs":
 		serveAsset(response, request, "text/javascript; charset=utf-8", iperfResultJS)
 	case "/":
-		serveAsset(response, request, "text/html; charset=utf-8", indexHTML)
+		handler.Appearance.ServePage(response, request, indexPage)
 	case "/assets/app.js":
 		serveAsset(response, request, "text/javascript; charset=utf-8", appJavaScript)
 	case "/assets/traffic.js":
@@ -58,7 +64,7 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	case "/assets/traffic.css":
 		serveAsset(response, request, "text/css; charset=utf-8", trafficCSS)
 	case "/assets/style.css":
-		serveAsset(response, request, "text/css; charset=utf-8", styleCSS)
+		serveAsset(response, request, "text/css; charset=utf-8", appearance.CSS+styleCSS)
 	case "/api/ui/v1/summary":
 		handler.serveSummary(response, request)
 	case "/api/ui/v1/traffic":

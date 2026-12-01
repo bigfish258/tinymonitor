@@ -261,7 +261,13 @@ def verify_data_layout():
             refuse(config_file)
     if exists(DATA):
         for path in DATA.iterdir():
-            if path.name not in {"tinyprobe.db", "tinyprobe.db-wal", "tinyprobe.db-shm", "tinyprobe.db-journal"}:
+            if path.name == "appearance.json" or re.fullmatch(r"\.appearance-[0-9]+", path.name):
+                try:
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        refuse(path)
+                except FileNotFoundError:
+                    pass  # An in-progress save can finish before lstat.
+            elif path.name not in {"tinyprobe.db", "tinyprobe.db-wal", "tinyprobe.db-shm", "tinyprobe.db-journal"}:
                 refuse(path)
 
 

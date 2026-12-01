@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"tinyprobe/internal/hub/alerter"
+	"tinyprobe/internal/hub/appearance"
 	hubconfig "tinyprobe/internal/hub/config"
 	"tinyprobe/internal/hub/dashboard"
 	"tinyprobe/internal/hub/enrollment"
@@ -407,6 +408,14 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			fmt.Fprintln(stderr, "web login materials unavailable or invalid")
 			return 1
 		}
+		prefs, err := appearance.Open(filepath.Join(filepath.Dir(config.DatabasePath), "appearance.json"))
+		if err != nil {
+			fmt.Fprintln(stderr, "外观设置无法读取，使用默认外观。")
+		}
+		dashboardHandler.Appearance = prefs
+		login.Appearance = prefs
+		mux := http.NewServeMux()
+		mux.Handle("/api/admin/v1/appearance", prefs)
 		if config.Alerts != nil {
 			dashboardURL := config.Enrollment.PublicURL
 			legacyOfflineOnly := true
@@ -420,12 +429,10 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				fmt.Fprintln(stderr, "load Telegram notification settings failed")
 				return 1
 			}
-			mux := http.NewServeMux()
 			mux.Handle("/api/admin/v1/telegram", telegramSettings)
-			mux.Handle("/", dashboardEndpoint)
-			dashboardEndpoint = mux
 		}
-		dashboardEndpoint = login.Wrap(dashboardEndpoint)
+		mux.Handle("/", dashboardEndpoint)
+		dashboardEndpoint = login.Wrap(mux)
 	}
 	lookupContext, cancelLookup := context.WithCancel(ctx)
 	defer cancelLookup()

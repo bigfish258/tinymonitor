@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a public, fixed fresh-Hub installer. Never copies local config/secrets."""
+"""Build fixed Hub installation and update packages for GitHub."""
 import argparse
 import hashlib
 import json
@@ -16,6 +16,10 @@ import downloads
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'deploy'))
 from hub_address import validate_origin
+
+INSTALL_ARCHIVE = 'tinyprobe-hub.tar.gz'
+UPDATE_ARCHIVE = 'tinymonitor-hub-update.tar.gz'
+HUB_PROGRAMS = ('hub-linux-amd64', 'hub-linux-arm64')
 
 SOURCES={
     'LICENSE':'LICENSE',
@@ -45,7 +49,7 @@ def build_bundle(out):
     for arch in ['amd64','arm64']:
         env=dict(os.environ,CGO_ENABLED='0',GOOS='linux',GOARCH=arch)
         for role in ['hub','agent']:
-            subprocess.run(['go','build','-trimpath','-ldflags=-s -w -X=main.agentVersion=self-service-v2','-o',str(out/(role+'-linux-'+arch)),'./cmd/tinyprobe-'+role],cwd=ROOT,env=env,check=True)
+            subprocess.run(['go','build','-trimpath','-buildvcs=false','-ldflags=-s -w -X=main.agentVersion=self-service-v2','-o',str(out/(role+'-linux-'+arch)),'./cmd/tinyprobe-'+role],cwd=ROOT,env=env,check=True)
     with tempfile.TemporaryDirectory() as temp:
         generated=Path(temp)/'nginx'
         subprocess.run([sys.executable,str(ROOT/'deploy/enroll/render-nginx.py'),'--output',str(generated),
@@ -57,28 +61,56 @@ def build_bundle(out):
     return raw,files
 
 
-def github_assets(out, repo, tag):
-    asset = 'tinyprobe-hub.tar.gz'
-    with tempfile.TemporaryDirectory(prefix='tinyprobe-hub-bundle-') as stage:
-        bundle = Path(stage)
-        build_bundle(bundle)
-        with tarfile.open(out / asset, 'x:gz', format=tarfile.USTAR_FORMAT) as archive:
-            for path in sorted(bundle.iterdir()):
-                info = tarfile.TarInfo(path.name)
-                info.mode = 0o644
-                info.size = path.stat().st_size
-                with path.open('rb') as data:
-                    archive.addfile(info, data)
-    with (out / asset).open('rb') as data:
-        digest = hashlib.file_digest(data, 'sha256').hexdigest()
+def write_archive(destination, source, prefix=''):
+    with tarfile.open(destination, 'x:gz', format=tarfile.USTAR_FORMAT) as archive:
+        if prefix:
+            directory = tarfile.TarInfo(prefix.rstrip('/'))
+            directory.type = tarfile.DIRTYPE
+            directory.mode = 0o755
+            archive.addfile(directory)
+        for path in sorted(source.iterdir()):
+            info = tarfile.TarInfo(prefix + path.name)
+            info.mode = 0o755 if prefix and path.name in HUB_PROGRAMS else 0o644
+            info.size = path.stat().st_size
+            with path.open('rb') as data:
+                archive.addfile(info, data)
+
+
+def checksum(path):
+    with path.open('rb') as data:
+        return hashlib.file_digest(data, 'sha256').hexdigest()
+
+
+def github_entrypoints(out, repo, tag):
     base = f'https://github.com/{repo}/releases/download/{tag}'
-    template = (ROOT / 'deploy/hub/github-install.sh.in').read_text()
-    script = template.replace('@@ASSET_URL@@', f'{base}/{asset}').replace('@@SHA256@@', digest)
-    (out / 'install.sh').write_text(script)
-    sums = [f'{hashlib.sha256(script.encode()).hexdigest()}  install.sh', f'{digest}  {asset}']
-    (out / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
-    print('GitHub Release 附件已构建。对应标签发布后可在 VPS 执行：')
-    print(f"""bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL {base}/install.sh | bash'""")
+    entries = {'install.sh': INSTALL_ARCHIVE, 'update-hub.sh': UPDATE_ARCHIVE}
+    sums = []
+    for entry, asset in entries.items():
+        digest = checksum(out / asset)
+        template = (ROOT / f'deploy/hub/github-{entry}.in').read_text()
+        script = template.replace('@@ASSET_URL@@', f'{base}/{asset}').replace('@@SHA256@@', digest)
+        (out / entry).write_text(script)
+        sums.append(f'{checksum(out / entry)}  {entry}\n')
+        sums.append(f'{digest}  {asset}\n')
+    (out / 'SHA256SUMS').write_text(''.join(sums))
+
+
+def github_assets(out, repo, tag):
+    with tempfile.TemporaryDirectory(prefix='tinyprobe-hub-bundle-') as stage:
+        bundle = Path(stage) / 'install'
+        bundle.mkdir()
+        build_bundle(bundle)
+        write_archive(out / INSTALL_ARCHIVE, bundle)
+
+        update = Path(stage) / 'hub-update'
+        update.mkdir()
+        for name in HUB_PROGRAMS:
+            shutil.copyfile(bundle / name, update / name)
+        shutil.copyfile(ROOT / 'deploy/hub/update-hub.sh', update / 'update-hub.sh')
+        (update / 'SHA256SUMS').write_text(''.join(f'{checksum(update / name)}  {name}\n' for name in HUB_PROGRAMS))
+        write_archive(out / UPDATE_ARCHIVE, update, prefix='hub-update/')
+    github_entrypoints(out, repo, tag)
+    print(f'已生成 {repo} {tag} 的首装、Hub 更新入口与 SHA256SUMS。')
 
 
 def main():

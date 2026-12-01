@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"io"
 	"mime"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"tinyprobe/internal/hub/appearance"
 )
 
 const cookieName = "__Host-tinyprobe"
@@ -35,6 +37,8 @@ var loginJS string
 //go:embed session.js
 var sessionJS string
 
+var loginPage = template.Must(template.New("login").Parse(loginHTML))
+
 type session struct{ expires time.Time }
 type Auth struct {
 	origin, username string
@@ -44,6 +48,7 @@ type Auth struct {
 	sessions         map[[32]byte]session
 	attempts         []time.Time
 	verifying        chan struct{}
+	Appearance       *appearance.Settings
 }
 
 func New(origin, passwordFile string) (*Auth, error) {
@@ -131,10 +136,13 @@ func (a *Auth) Wrap(next http.Handler) http.Handler {
 				reply(w, 405, "不支持此操作。")
 				return
 			}
-			content, kind := loginHTML, "text/html; charset=utf-8"
+			var content, kind string
 			switch r.URL.Path {
+			case "/login":
+				a.Appearance.ServePage(w, r, loginPage)
+				return
 			case "/assets/login.css":
-				content, kind = loginCSS, "text/css; charset=utf-8"
+				content, kind = appearance.CSS+loginCSS, "text/css; charset=utf-8"
 			case "/assets/login.js":
 				content, kind = loginJS, "text/javascript; charset=utf-8"
 			case "/assets/session.js":

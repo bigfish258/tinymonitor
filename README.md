@@ -20,10 +20,10 @@ tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS �
 
 ### 运行一键安装
 
-在准备作为 Hub 的空白 VPS 上执行 `v0.1.1` 安装命令。
+在空白 VPS 的 root 终端执行 `v0.1.2` 首装命令。
 
 ```bash
-bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.1/install.sh | bash -s -- --address auto --accept-acme-terms'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.2/install.sh | bash -s -- --address auto --accept-acme-terms'
 ```
 
 `--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。用域名或手动指定 IPv4 时，把 `auto` 换成对应地址。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。自选端口、域名和预检的用法见 [Hub 安装选项](deploy/hub/README.md#安装前)。
@@ -35,11 +35,23 @@ bash -o pipefail -c 'curl --proto "=https" --proto-redir "=https" --tlsv1.2 -fsS
 
 首次签发失败时，先查看安装器给出的日志。若 HTTP-01 连不上，放行公网 TCP 80，再在同一台 VPS 上重跑原命令。[首装失败后重试](deploy/hub/README.md#retry-first-certificate)
 
-首装器检测到已有 Hub 会退出。已有 Agent 可走[通用升级](deploy/upgrade/README.md)。Hub 原地升级目前完成了本地维护演练，尚无一键升级入口。
+首装器会保护已有安装。已有 Hub 请使用下方更新命令。
 
-### 已验证的安装场景
+## 更新已有 Hub
 
-`v0.1.1` 已在本地 Debian 13 arm64 验证 Hub 安装、HTTPS 登录、同机 Agent 首报和添加探测目标。测试 HTTPS 使用本地证书。公网 IPv4 首装、HTTPS 登录和同机 Agent 首报曾在空白 Debian 13 amd64 VPS 用 `v0.1.0` 验证，也在实机验证过手动触发续期和换证后继续上报。跨 VPS 上报及定时器自动续期待实机验收。[Hub 安装与服务检查](deploy/hub/README.md)
+在**运行 Hub 的 VPS** 上执行 `v0.1.2` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
+
+```bash
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.2/update-hub.sh | bash'
+```
+
+脚本下载并校验更新包，备份现有 SQLite 和旧程序，只短暂重启 Hub。若新版登录入口健康检查失败，脚本会尝试回退旧程序。成功后用原账号重新登录。已有节点和历史保留，Agent 继续上报。[更新与回退说明](deploy/hub/README.md#原地更新-hub)
+
+## 设置网页外观
+
+登录后点顶部「外观」，可以改站名并选择暖白、海盐青、莓果紫或深海夜色。先预览，再保存。设置随 Hub 保存，登录页、导航和浏览器标签会一起更新，其他设备刷新后也能看到。留空使用 `tinymonitor`，默认配色为暖白。自定义站名在登录前也会显示。[外观说明](deploy/hub/README.md#网页外观)
+
+`v0.1.2` 首装在本地 Debian 13 arm64 用隔离证书验过，原地更新在 Debian 13 amd64 VPS 和 arm64 环境验过。公网 IPv4 首装和同机 Agent 首报曾用 `v0.1.1` 在空白 Debian VPS 实测。[Hub 安装与服务检查](deploy/hub/README.md)
 
 ## 默认观测范围
 
