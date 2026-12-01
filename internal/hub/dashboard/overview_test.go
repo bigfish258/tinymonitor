@@ -142,3 +142,96 @@ func TestOverviewSummaryIncludesActiveAlertOlderThan24Hours(t *testing.T) {
 		t.Fatalf("active alert details changed: %+v", event)
 	}
 }
+
+func TestOverviewCompareKeepsOneMinuteBucketsAndActualProbeCounts(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "compare.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 12, 0, 30, 0, time.UTC)
+	recent := now.Truncate(time.Minute).Add(-5 * time.Minute)
+	old := recent.Add(-2 * time.Hour)
+	const target = "chongqing-unicom-v5"
+	for _, node := range []string{"node-a", "node-b", "other-node"} {
+		batch := protocol.Batch{SchemaVersion: 1, AgentID: node, BatchID: "comparison", GeneratedAt: now, AgentVersion: "test", ConfigDigest: strings.Repeat("a", 64)}
+		add := func(at time.Time, failure string) {
+			value := 40.0
+			point := protocol.ProbeSample{TargetID: target, ObservedAt: at, Method: "icmp", FailureKind: failure, Success: failure == ""}
+			if point.Success {
+				point.RTTMS = &value
+			}
+			batch.ProbeSamples = append(batch.ProbeSamples, point)
+		}
+		add(old, "")
+		add(recent, "")
+		if node == "node-b" {
+			add(recent.Add(time.Minute), "timeout")
+			add(recent.Add(time.Minute+time.Second), "timeout")
+		}
+		add(recent.Add(2*time.Minute), "timeout")
+		add(recent.Add(2*time.Minute+time.Second), "command_failed")
+		add(recent.Add(2*time.Minute+2*time.Second), "")
+		add(recent.Add(3*time.Minute), "command_failed")
+		if _, err := store.AcceptBatch(ctx, batch, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.RollupDirtyMinutes(ctx, now, 10); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(store, func() time.Time { return now })
+	type point struct {
+		At        time.Time `json:"at"`
+		Value     *float64  `json:"value"`
+		GapBefore bool      `json:"gap_before"`
+		Sent      *int      `json:"sent"`
+		Received  int       `json:"received"`
+	}
+	request := func(metric, suffix string) (result struct {
+		Range      string    `json:"range"`
+		StartAt    time.Time `json:"start_at"`
+		EndAt      time.Time `json:"end_at"`
+		Resolution int       `json:"resolution_seconds"`
+		Series     []struct {
+			NodeID string  `json:"node_id"`
+			Points []point `json:"points"`
+		}
+	}) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/ui/v1/compare?target="+target+"&metric="+metric+suffix, nil))
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+			t.Fatalf("compare %s %s: %d %s", metric, suffix, response.Code, response.Body.String())
+		}
+		return
+	}
+	filter := "&range=24h&node=node-b&node=node-a"
+	loss := request("loss", filter)
+	if loss.Range != "24h" || loss.Resolution != 60 || !loss.EndAt.Equal(now.Truncate(time.Minute)) || loss.EndAt.Sub(loss.StartAt) != 24*time.Hour {
+		t.Fatalf("incorrect common window: %+v", loss)
+	}
+	if len(loss.Series) != 2 || loss.Series[0].NodeID != "node-a" || loss.Series[1].NodeID != "node-b" {
+		t.Fatalf("filter used unexpected identities: %+v", loss.Series)
+	}
+	a, b := loss.Series[0].Points, loss.Series[1].Points
+	if len(a) != 4 || len(b) != 5 || !a[0].At.Equal(old) || !a[1].At.Equal(b[1].At) || !a[2].At.Equal(b[3].At) || !a[2].GapBefore || b[3].GapBefore {
+		t.Fatalf("missing minute should remain a gap on the shared timeline: %v %v", a, b)
+	}
+	if p := b[2]; !p.At.Equal(recent.Add(time.Minute)) || p.Sent == nil || *p.Sent != 2 || p.Received != 0 || p.Value == nil || *p.Value != 100 {
+		t.Fatalf("zero replies in a minute with two sends must mean 100%%: %+v", p)
+	}
+	if p := a[2]; p.Sent == nil || *p.Sent != 2 || p.Received != 1 || p.Value == nil || *p.Value != 50 {
+		t.Fatalf("command failures must not inflate the sent count: %+v", p)
+	}
+	if p := b[4]; p.Sent == nil || *p.Sent != 0 || p.Value != nil {
+		t.Fatalf("a command failure does not establish a loss rate: %+v", p)
+	}
+	if p := request("latency", filter).Series[1].Points[2]; p.Value != nil {
+		t.Fatalf("zero replies cannot produce RTT: %+v", p)
+	}
+	if result := request("latency", ""); result.Range != "1h" || len(result.Series) != 3 || !result.Series[0].Points[0].At.Equal(recent) {
+		t.Fatalf("default hour should keep all nodes without older samples: %+v", result)
+	}
+}

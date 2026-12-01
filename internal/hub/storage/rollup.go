@@ -230,6 +230,39 @@ func (store *Store) MinuteRollups(ctx context.Context, nodeID, targetID string, 
 	return rollups, err
 }
 
+type ProbeMinuteCounts struct {
+	Samples  int
+	Sent     int
+	Received int
+}
+
+// CompareProbeCounts reads the sample outcomes that the existing rollups do not store.
+// A successful probe or a ping timeout provides evidence of a send.
+func (store *Store) CompareProbeCounts(ctx context.Context, nodeID, targetID string, start, end time.Time) (map[time.Time]ProbeMinuteCounts, error) {
+	minute := int64(time.Minute)
+	rows, err := store.database.QueryContext(ctx, `
+		SELECT observed_at / ?1, COUNT(*),
+			SUM(CASE WHEN success = 1 OR failure_kind = 'timeout' THEN 1 ELSE 0 END),
+			SUM(success)
+		FROM probe_samples
+		WHERE node_id = ?2 AND target_id = ?3 AND observed_at >= ?4 AND observed_at < ?5 AND method = 'icmp'
+		GROUP BY 1`, minute, nodeID, targetID, start.UnixNano(), end.UnixNano())
+	if err != nil {
+		return nil, fmt.Errorf("query comparison probe counts: %w", err)
+	}
+	defer rows.Close()
+	counts := make(map[time.Time]ProbeMinuteCounts)
+	for rows.Next() {
+		var bucket int64
+		var point ProbeMinuteCounts
+		if err := rows.Scan(&bucket, &point.Samples, &point.Sent, &point.Received); err != nil {
+			return nil, fmt.Errorf("scan comparison probe counts: %w", err)
+		}
+		counts[time.Unix(0, bucket*minute).UTC()] = point
+	}
+	return counts, rows.Err()
+}
+
 func (store *Store) walkMinuteRollups(ctx context.Context, nodeID, targetID string, start, end time.Time, visit func(MinuteRollup) error) error {
 	rows, err := store.database.QueryContext(ctx, `
 		SELECT bucket_at, planned, successful, p50_ms, p95_ms, jitter_ms, current_rtt_ms,

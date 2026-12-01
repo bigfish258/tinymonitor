@@ -74,7 +74,18 @@ let refreshTimer;
 let refreshController;
 let routeGeneration = 0;
 let renderedHash = null;
+const compareRanges={'1h':'1 小时','24h':'24 小时'};
+const compareKey='tinyprobe.overview.compare';
 let overviewMetric = 'latency';
+let compareRange='1h',compareNodes=null,compareMinute=null,comparePickerOpen=false;
+try{
+  const saved=JSON.parse(sessionStorage.getItem(compareKey));
+  if(Object.hasOwn(compareRanges,saved?.range))compareRange=saved.range;
+  if(Object.hasOwn(metricMeta,saved?.metric))overviewMetric=saved.metric;
+  if(Array.isArray(saved?.nodes)&&saved.nodes.length<=128){
+    compareNodes=new Set(saved.nodes.filter(id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)));
+  }
+}catch{}
 const overviewTargetKey='tinyprobe.overview.target';
 let overviewTarget='chongqing-unicom',overviewTargetNotice='';
 try{overviewTarget=localStorage.getItem(overviewTargetKey)||overviewTarget;}catch{}
@@ -89,7 +100,6 @@ const localTime = value => value ? new Date(value).toLocaleString([], {month:'2-
 const durationText = (start,end) => { const seconds=Math.max(0,(new Date(end||Date.now())-new Date(start))/1000); if(seconds<60)return Math.round(seconds)+' 秒'; if(seconds<3600)return Math.round(seconds/60)+' 分钟'; if(seconds<86400)return (seconds/3600).toFixed(1)+' 小时'; return (seconds/86400).toFixed(1)+' 天'; };
 const nodeTargets = node => [...new Set([...(node.known_targets||[]),...(node.targets||[]).map(t=>t.target_id)])];
 function saveOverviewTarget(){try{localStorage.setItem(overviewTargetKey,overviewTarget);}catch{}}
-const chartInteractions = new WeakMap();
 function clearCharts() { chartCleanups.forEach(cleanup => cleanup()); chartCleanups = []; }
 const navigationData = new Map();
 let navigationEpoch=0;
@@ -144,9 +154,10 @@ function renderNodeCard(node, targetID, activeEvents=[]) {
 }
 function sectionHead(title, meta) { const head = el('div','section-head'); head.append(el('h2','section-title',title),el('span','section-meta',meta)); return head; }
 function chartPanel(title, meta, className='') { const panel = el('section','panel '+className); panel.append(sectionHead(title,meta)); const wrap=el('div','chart-wrap'); const canvas=el('canvas','chart'); canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',title+'图'); wrap.append(canvas,el('div','chart-caption','空白区间表示未收到采样，不补零')); panel.append(wrap); return {panel,canvas}; }
-function mountChart(canvas, datasets, unit, tooltip, highlight) {
+const chartInset={l:46,r:16,t:18,b:26};
+function mountChart(canvas, datasets, unit, domain, highlight) {
   chartObservers.get(canvas)?.();
-  const redraw=()=>drawChart(canvas,datasets,unit,highlight);
+  const redraw=()=>drawChart(canvas,datasets,unit,highlight,domain);
   redraw();
   const observer=new ResizeObserver(redraw);
   observer.observe(canvas);
@@ -156,79 +167,257 @@ function mountChart(canvas, datasets, unit, tooltip, highlight) {
     document.removeEventListener('tinymonitor-theme-change',redraw);
   };
   chartObservers.set(canvas,cleanup);chartCleanups.push(cleanup);
-  if (tooltip) mountChartTooltip(canvas,tooltip,datasets,unit);
 }
-function mountChartTooltip(canvas,tooltip,datasets,unit) {
-  chartInteractions.get(canvas)?.();
-  const move=event=>{const rect=canvas.getBoundingClientRect(),left=46,right=16,usable=rect.width-left-right,x=event.clientX-rect.left;if(x<left||x>rect.width-right){tooltip.hidden=true;return;}const allTimes=datasets.flatMap(d=>d.points.map(p=>new Date(p.at).getTime())).filter(Number.isFinite);if(!allTimes.length){tooltip.hidden=true;return;}const min=Math.min(...allTimes),max=Math.max(...allTimes),at=min+(x-left)/usable*(max-min),anchor=allTimes.reduce((best,current)=>Math.abs(current-at)<Math.abs(best-at)?current:best);tooltip.replaceChildren(el('div','tooltip-time',new Date(anchor).toLocaleString([], {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})));datasets.forEach(dataset=>{const match=dataset.points.find(point=>new Date(point.at).getTime()===anchor&&point.value!=null);const row=el('div','tooltip-row');row.append(el('span','',dataset.name),el('strong','',formatMetric(match?.value,unit)));tooltip.append(row);});tooltip.hidden=false;tooltip.style.left=Math.max(90,Math.min(rect.width-90,x))+'px';tooltip.style.top=Math.max(100,event.clientY-rect.top)+'px';};
-  const leave=()=>{tooltip.hidden=true;};canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerleave',leave);const cleanup=()=>{canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerleave',leave);};chartInteractions.set(canvas,cleanup);chartCleanups.push(cleanup);
-}
-function drawChart(canvas,datasets,unit,highlight) {
+function drawChart(canvas,datasets,unit,highlight,domain) {
   const width = Math.max(280,canvas.clientWidth); const height=Math.max(190,canvas.clientHeight); const ratio=Math.min(2,window.devicePixelRatio||1); canvas.width=width*ratio; canvas.height=height*ratio; const ctx=canvas.getContext('2d'); ctx.scale(ratio,ratio); ctx.clearRect(0,0,width,height);
   const style=getComputedStyle(canvas);
   const color=token=>style.getPropertyValue(token).trim();
-  const values=datasets.flatMap(d=>d.points.filter(p=>p.value!=null).map(p=>Number(p.value))); const times=datasets.flatMap(d=>d.points.map(p=>new Date(p.at).getTime())).filter(Number.isFinite); const pad={l:46,r:16,t:18,b:26}; const plotW=width-pad.l-pad.r, plotH=height-pad.t-pad.b;
-  if (!values.length || !times.length) { ctx.fillStyle=color('--muted'); ctx.font='13px system-ui'; ctx.textAlign='center'; ctx.fillText('此区间暂无可绘制数据',width/2,height/2); return; }
-  let minT=Math.min(...times),maxT=Math.max(...times); if(minT===maxT)maxT=minT+60000; let maxV=Math.max(...values,unit==='%'?1:0); maxV=maxV<=0?1:maxV*1.15;
+  let minT=domain?.[0]??Infinity,maxT=domain?.[1]??-Infinity,maximum=-Infinity;
+  for(const dataset of datasets)for(const point of dataset.points){
+    if(!domain){const at=Date.parse(point.at);if(Number.isFinite(at)){minT=Math.min(minT,at);maxT=Math.max(maxT,at);}}
+    if(point.value!=null)maximum=Math.max(maximum,Number(point.value));
+  }
+  const pad=chartInset,plotW=width-pad.l-pad.r,plotH=height-pad.t-pad.b;
+  if(!Number.isFinite(maximum)||!Number.isFinite(minT)){ctx.fillStyle=color('--muted');ctx.font='13px system-ui';ctx.textAlign='center';ctx.fillText('此区间暂无可绘制数据',width/2,height/2);return;}
+  if(minT===maxT)maxT=minT+60000;
+  const scale=Math.max(maximum,unit==='%'?1:0);
+  const maxV=domain&&unit==='%'?100:scale<=0?1:scale*1.15;
   ctx.font='10px ui-monospace,monospace'; ctx.textAlign='right'; ctx.textBaseline='middle'; for(let i=0;i<=4;i++){const y=pad.t+plotH*i/4;ctx.strokeStyle=color('--line-soft');ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(width-pad.r,y);ctx.stroke();ctx.fillStyle=color('--muted');ctx.fillText((maxV*(4-i)/4).toFixed(maxV<10?1:0)+(i===0?' '+unit:''),pad.l-8,y);}
   if(highlight){const start=new Date(highlight.start).getTime(),end=new Date(highlight.end||Date.now()).getTime(),x1=pad.l+(Math.max(minT,start)-minT)/(maxT-minT)*plotW,x2=pad.l+(Math.min(maxT,end)-minT)/(maxT-minT)*plotW;if(x2>=pad.l&&x1<=width-pad.r&&x2>=x1){ctx.fillStyle=color('--warn-bg');ctx.fillRect(Math.max(pad.l,x1),pad.t,Math.max(2,Math.min(width-pad.r,x2)-Math.max(pad.l,x1)),plotH);ctx.strokeStyle=color('--warn-line');ctx.beginPath();ctx.moveTo(Math.max(pad.l,x1),pad.t);ctx.lineTo(Math.max(pad.l,x1),pad.t+plotH);ctx.stroke();}}
-  datasets.forEach((dataset,index)=>{ctx.strokeStyle=color(dataset.color||colors[index%colors.length]);ctx.lineWidth=1.8;ctx.lineJoin='round';ctx.lineCap='round';let started=false;ctx.beginPath();dataset.points.forEach(point=>{if(point.value==null){started=false;return;}const x=pad.l+(new Date(point.at).getTime()-minT)/(maxT-minT)*plotW;const y=pad.t+(1-Number(point.value)/maxV)*plotH;if(!started||point.gap_before){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);});ctx.stroke();});
-  ctx.fillStyle=color('--muted');ctx.textBaseline='bottom';ctx.textAlign='left';ctx.fillText(new Date(minT).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),pad.l,height-2);ctx.textAlign='right';ctx.fillText(new Date(maxT).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),width-pad.r,height-2);
+  datasets.forEach((dataset,index)=>{
+    const ink=color(dataset.color||colors[index%colors.length]),isolated=[];
+    ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();
+    dataset.points.forEach((point,i)=>{
+      if(point.value==null)return;
+      const x=pad.l+(Date.parse(point.at)-minT)/(maxT-minT)*plotW,y=pad.t+(1-Number(point.value)/maxV)*plotH;
+      const starts=dataset.points[i-1]?.value==null||point.gap_before,next=dataset.points[i+1];
+      if(starts)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+      if(starts&&(next?.value==null||next.gap_before))isolated.push([x,y]);
+    });
+    ctx.stroke();
+    ctx.fillStyle=ink;ctx.beginPath();
+    for(const [x,y] of isolated){ctx.moveTo(x+2.6,y);ctx.arc(x,y,2.6,0,2*Math.PI);}
+    ctx.fill();
+  });
+  const timeLabel=at=>maxT-minT>6*3600000?localTime(at):new Date(at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  ctx.fillStyle=color('--muted');ctx.textBaseline='bottom';ctx.textAlign='left';ctx.fillText(timeLabel(minT),pad.l,height-2);ctx.textAlign='right';ctx.fillText(timeLabel(maxT),width-pad.r,height-2);
 }
-function legend(series,metric) { const row=el('div','series-legend'); series.forEach((item,index)=>{const key=el('div','series-key'); const swatch=el('span','series-line'); swatch.style.background='var('+colors[index%colors.length]+')'; const values=item.points.filter(p=>p.value!=null); key.append(swatch,el('span','',item.display_name||item.node_id),el('strong','series-value',item.target_available===false?'未接入':formatMetric(values.at(-1)?.value,metricMeta[metric].unit)+(item.online===false?' · 已过期':''))); row.append(key);}); return row; }
-// 原生链接在松手后才导航。按住期间继续轮询，只跳过会移除该链接的首页重绘。
-let heldTrafficPointer = null;
+function legend(series,metric) { const row=el('div','series-legend'); series.forEach(item=>{const key=el('div','series-key'); const swatch=el('span','series-line'); swatch.style.background='var('+item.color+')'; key.append(swatch,el('span','',item.display_name||item.node_id),el('strong','series-value',item.target_available===false?'未接入':!item.points.length?'区间无采样':formatMetric(item.points.at(-1).value,metricMeta[metric].unit)+(item.online===false?' · 已过期':''))); row.append(key);}); return row; }
+
+function overviewTargetField(label,name,placement,options,target,onChange){
+  const field=filterSelect(label,target,options.length?options:[['','暂无测试点']],onChange);
+  const select=field.querySelector('select');
+  select.setAttribute('aria-label',name);
+  select.dataset.overviewTargetPicker=placement;
+  select.value=target;select.disabled=!options.length;
+  select.addEventListener('blur',()=>{heldOverviewPointer=null;});
+  return field;
+}
+
+function comparePanel(nodes, picked, range, metric, targetField){
+  const section=el('section','compare-section');
+  const heading=el('div','section-head');
+  heading.append(el('h2','section-title','同目标 · 同指标比较'));section.append(heading);
+  const panel=el('div','compare-panel'),controls=el('div','compare-controls');
+  const toolbar=el('div','compare-toolbar'),tabs=el('div','metric-tabs'),ranges=el('div','range-tabs');
+  const legends=el('div','legend-host'),wrap=el('div','compare-chart-wrap');
+  const loading=()=>{legends.replaceChildren();wrap.replaceChildren(el('p','compare-empty','正在读取比较曲线…'));panel.setAttribute('aria-busy','true');};
+  const change=()=>{
+    try{sessionStorage.setItem(compareKey,JSON.stringify({range:compareRange,metric:overviewMetric,nodes:compareNodes===null?null:[...compareNodes]}));}catch{}
+    loading();route(true);
+  };
+  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','比较指标');
+  ranges.setAttribute('role','group');ranges.setAttribute('aria-label','比较时长');
+  for(const [key,meta] of Object.entries(metricMeta)){
+    const button=el('button','metric-tab'+(key===metric?' active':''),meta.label);
+    button.type='button';button.dataset.metric=key;button.setAttribute('aria-pressed',String(key===metric));
+    button.addEventListener('click',()=>{if(key!==overviewMetric){overviewMetric=key;change();}});tabs.append(button);
+  }
+  for(const [key,text] of Object.entries(compareRanges)){
+    const button=el('button','range-button'+(key===range?' active':''),text);
+    button.type='button';button.dataset.compareRange=key;button.setAttribute('aria-pressed',String(key===range));
+    button.addEventListener('click',()=>{if(key!==compareRange){compareRange=key;change();}});ranges.append(button);
+  }
+  targetField.className='filter-field compare-target-field';
+  toolbar.append(targetField,ranges,tabs);
+  const picker=el('details','compare-node-filter');picker.open=comparePickerOpen;
+  if(comparePickerOpen)picker.setAttribute('open','');
+  picker.addEventListener('toggle',()=>{if(app.contains(picker))comparePickerOpen=picker.open;});
+  const label=el('summary','','选择节点 · '+picked.size+' / '+nodes.length);
+  label.dataset.comparePicker='true';
+  const list=el('div','compare-node-list'),names=new Map();
+  nodes.forEach(node=>names.set(node.display_name,(names.get(node.display_name)||0)+1));
+  nodes.forEach(node=>{
+    const item=el('label','compare-node-option'),box=el('input');
+    const name=node.display_name||node.node_id;box.type='checkbox';box.checked=picked.has(node.node_id);box.dataset.compareNode=node.node_id;
+    item.append(box,el('span','',name+(names.get(name)>1?' · '+node.node_id:'')));list.append(item);
+    box.addEventListener('change',()=>{
+      const next=new Set(compareNodes??nodes.map(item=>item.node_id));
+      if(box.checked)next.add(node.node_id);else next.delete(node.node_id);
+      compareNodes=next;change();
+    });
+  });
+  const all=el('button','button','全选');all.type='button';all.addEventListener('click',()=>{compareNodes=null;change();});
+  const none=el('button','button','清空');none.type='button';none.addEventListener('click',()=>{compareNodes=new Set();change();});
+  const actions=el('div','compare-node-actions');actions.append(all,none);
+  picker.append(label,list,actions);controls.append(toolbar,picker);
+  panel.append(controls,legends,wrap);section.append(panel);loading();
+  return {section,panel,legends,wrap,loading};
+}
+
+function minuteText(point,available,meta){
+  if(!available)return '未接入此目标';
+  if(!point)return '缺采样';
+  if(point.sent===0)return '有采样 · 无法确认发包';
+  const value=point.value==null?meta.label+'不可用':formatMetric(point.value,meta.unit);
+  if(point.sent==null)return value+' · 发包数不可用';
+  const counts='回包 '+point.received+' / '+point.sent;
+  if(point.received===0)return '无回包 · '+counts+' · 未响应 100%'+(meta.unit==='%'?'':' · '+value);
+  const missed=100*(point.sent-point.received)/point.sent;
+  return counts+' · '+(meta.unit==='%'?'未响应 '+value:value+' · 未响应 '+formatMetric(missed,'%'));
+}
+
+function renderCompareChart(wrap,comparison,metric){
+  const unit=metricMeta[metric].unit,minute=60000;
+  const first=Date.parse(comparison.start_at),last=Date.parse(comparison.end_at)-minute;
+  const plot=el('div','compare-plot'),canvas=el('canvas','chart compare-chart'),marker=el('span','compare-guide');
+  canvas.setAttribute('role','img');canvas.setAttribute('aria-label','节点同目标同指标比较趋势图');
+  marker.setAttribute('aria-hidden','true');plot.append(canvas,marker);
+  const info=el('div','compare-minute'),controls=el('div','compare-time-controls');
+  const slider=el('input','compare-time-slider'),text=el('strong','compare-minute-time'),rows=el('ul','compare-minute-rows');
+  const prev=el('button','button','‹'),next=el('button','button','›');
+  slider.type='range';slider.min='0';slider.max=String((last-first)/minute);slider.step='1';slider.setAttribute('aria-label','对照分钟');slider.dataset.compareTime='slider';
+  prev.type=next.type='button';prev.setAttribute('aria-label','前一分钟');next.setAttribute('aria-label','后一分钟');
+  prev.dataset.compareTime='prev';next.dataset.compareTime='next';
+  controls.append(prev,slider,next);info.append(text,controls,rows);
+  wrap.replaceChildren(plot,el('p','chart-caption','每点 1 分钟。点图或拖动滑块对照，缺采样处断开。'),info);
+  const byMinute=comparison.series.map(item=>new Map(item.points.map(point=>[Date.parse(point.at),point])));
+  const lastObserved=Math.max(first,...comparison.series.map(item=>Date.parse(item.points.at(-1)?.at)||first));
+  let visibleStep;
+  const show=index=>{
+    const max=Math.max(0,Number(slider.max));
+    const step=Math.max(0,Math.min(max,Math.round(index)));
+    if(step===visibleStep)return;
+    visibleStep=step;
+    compareMinute=first+step*minute;
+    const stamp=new Date(compareMinute).toLocaleString([],{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
+    const fraction=max?step/max:0;
+    slider.value=String(step);slider.setAttribute('aria-valuetext',stamp);
+    text.textContent='对照分钟 '+stamp;prev.disabled=step===0;next.disabled=step===max;
+    marker.style.left='calc('+(fraction*100)+'% + '+(chartInset.l-fraction*(chartInset.l+chartInset.r))+'px)';
+    rows.replaceChildren(...comparison.series.map((item,i)=>{
+      const row=el('li'),name=el('span','',item.display_name||item.node_id),swatch=el('span','series-line');
+      swatch.style.background='var('+item.color+')';
+      row.append(swatch,name,el('strong','',minuteText(byMinute[i].get(compareMinute),item.target_available!==false,metricMeta[metric])));return row;
+    }));
+  };
+  if(!Number.isFinite(first)||!Number.isFinite(last)){marker.hidden=info.hidden=true;return ()=>mountChart(canvas,comparison.series,unit);}
+  const fromPointer=event=>{
+    const box=canvas.getBoundingClientRect(),width=box.width-chartInset.l-chartInset.r;
+    if(width>0)show((event.clientX-box.left-chartInset.l)/width*Number(slider.max));
+  };
+  canvas.addEventListener('pointermove',event=>{if(event.pointerType==='mouse')fromPointer(event);});
+  canvas.addEventListener('click',fromPointer);
+  slider.addEventListener('input',()=>show(Number(slider.value)));
+  prev.addEventListener('click',()=>show(Number(slider.value)-1));
+  next.addEventListener('click',()=>show(Number(slider.value)+1));
+  return ()=>{
+    show(((compareMinute>=first&&compareMinute<=last?compareMinute:lastObserved)-first)/minute);
+    mountChart(canvas,comparison.series,unit,[first,last]);
+  };
+}
+// 按下到松手期间仍然轮询，暂缓重绘手指正在操作的控件。
+let heldOverviewPointer = null;
 app.addEventListener('pointerdown', event => {
-  if (event.button === 0 && event.target.closest('.node-traffic')) heldTrafficPointer = event.pointerId;
+  if (event.button === 0 && event.target.closest('.overview-selection,.node-traffic,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
 });
-function releaseTrafficPointer(event) {
-  if (heldTrafficPointer === event.pointerId) heldTrafficPointer = null;
+function releaseOverviewPointer(event) {
+  if (heldOverviewPointer === event.pointerId) heldOverviewPointer = null;
 }
-window.addEventListener('pointerup', releaseTrafficPointer, true);
-window.addEventListener('pointercancel', releaseTrafficPointer, true);
-window.addEventListener('blur', () => { heldTrafficPointer = null; });
+window.addEventListener('pointerup', releaseOverviewPointer, true);
+window.addEventListener('pointercancel', releaseOverviewPointer, true);
+window.addEventListener('blur', () => { heldOverviewPointer = null; });
+// A native select may remain open after pointerup. Let the focused control finish.
+function holdOverviewCommit(context){
+  return context.preserve&&(heldOverviewPointer!==null||
+    (context.polling&&app.contains(document.activeElement)&&Boolean(document.activeElement?.dataset.overviewTargetPicker)));
+}
 async function renderOverview(context) {
-  const requestJSON=context.request, metric=overviewMetric,requestedTarget=overviewTarget;
-  const compareURL=target=>'/api/ui/v1/compare?metric='+metric+'&range=1h&target='+encodeURIComponent(target);
+  const requestJSON=context.request,metric=overviewMetric,range=compareRange,selected=compareNodes,requestedTarget=overviewTarget;
   const settle=promise=>promise.then(data=>({data}),error=>({error}));
+  const fetchCompare=(target,ids)=>{
+    if(!target||ids?.length===0)return Promise.resolve({data:{series:[]}});
+    const params=new URLSearchParams({metric,range,target});
+    ids?.forEach(id=>params.append('node',id));
+    const url='/api/ui/v1/compare?'+params,cached=navigationData.get(url);
+    if(range==='24h'&&cached&&Math.floor(cached.at/60000)===Math.floor(Date.now()/60000))return Promise.resolve({data:cached.data});
+    return settle(requestJSON(url));
+  };
   const summaryRequest=requestJSON('/api/ui/v1/summary'),alertsRequest=settle(requestJSON('/api/ui/v1/alerts?state=all&range=24h'));
-  let comparisonRequest=settle(requestJSON(compareURL(requestedTarget)));
+  const firstComparison=range==='1h'&&selected===null?fetchCompare(requestedTarget,null):null;
   const allSummary=await summaryRequest;
   if(!context.current())return;
   const summary={...allSummary,nodes:allSummary.nodes.filter(node=>!node.revoked)};
   const visibleNodeIDs=new Set(summary.nodes.map(node=>node.node_id));
   const online=summary.nodes.filter(node=>node.online).length; const pill=el('div','summary-pill',online+' / '+summary.nodes.length+' 节点在线'); const content=el('div'); content.append(pageHead('FLEET OVERVIEW','节点总览','公共目标线路质量与资源状态；离线数据保留显示，但明确标为过期。',pill));
   if(!summary.nodes.length){
-    if(context.preserve && heldTrafficPointer !== null)return;
+    if(holdOverviewCommit(context))return;
     content.append(el('section','page-state',allSummary.nodes.length?'暂无在用节点，请到节点接入添加新节点。':'尚无 Agent 上报'));context.commit(content);freshness.replaceChildren(el('span','sync-dot'),'更新于 '+new Date(summary.generated_at).toLocaleTimeString());
-    const results=await Promise.all([comparisonRequest,alertsRequest]);
-    const denied=results.find(result=>result.error?.status===401||result.error?.status===403);if(denied)throw denied.error;
+    const results=await Promise.all([firstComparison,alertsRequest]);
+    const denied=results.find(result=>result?.error?.status===401||result?.error?.status===403);if(denied)throw denied.error;
     return;
   }
   const known=[...new Set(summary.nodes.flatMap(nodeTargets))].sort();
-  let targetID=known.includes(requestedTarget)?requestedTarget:known.includes('chongqing-unicom')?'chongqing-unicom':known[0]||'';
-  if(targetID&&targetID!==requestedTarget){comparisonRequest=settle(requestJSON(compareURL(targetID)));overviewTargetNotice='此前选择的目标已不可用，当前显示 '+routeTargetLabel(targetID)+'。';}
-  if(!targetID){comparisonRequest=Promise.resolve({data:{series:[]}});overviewTargetNotice='尚无已接入公共目标。';}
+  const targetID=known.includes(requestedTarget)?requestedTarget:known.includes('chongqing-unicom')?'chongqing-unicom':known[0]||'';
+  const targetNotice=!targetID?'尚无已接入公共目标。':targetID!==requestedTarget?'此前选择的目标已不可用，当前显示 '+routeTargetLabel(targetID)+'。':overviewTargetNotice;
+  const picked=new Set([...visibleNodeIDs].filter(id=>selected===null||selected.has(id))),ids=[...picked].sort();
+  const compareView=JSON.stringify([targetID,metric,range,ids]);
+  const comparisonRequest=targetID===requestedTarget&&firstComparison?firstComparison:fetchCompare(targetID,firstComparison?null:ids);
   const previousTarget=app.querySelector('.node-grid')?.dataset.target;
-  const preserve=context.preserve&&(!previousTarget||previousTarget===targetID);
-  overviewTarget=targetID||'chongqing-unicom';saveOverviewTarget();
-  const selection=el('section','panel overview-selection'),field=el('label','filter-field','统一观测目标'),select=el('select','filter-select');select.setAttribute('aria-label','首页公共目标');select.dataset.filter='overview-target';select.disabled=!known.length;known.forEach(id=>{const option=el('option','',routeTargetLabel(id));option.value=id;option.selected=id===targetID;select.append(option);});select.value=targetID;select.addEventListener('change',()=>{overviewTarget=select.value;overviewTargetNotice='';saveOverviewTarget();route(true);});field.append(select);selection.append(field,el('p','route-meta','节点卡片、曲线和详情入口使用同一目标；未接入的节点不会沿用其他目标数据。'));if(overviewTargetNotice)selection.append(el('p','route-meta',overviewTargetNotice));content.append(selection);
+  const preserve=context.preserve&&previousTarget===targetID&&app.querySelector('.compare-section')?.dataset.view===compareView;
+  const targetOptions=known.map(id=>[id,routeTargetLabel(id)]);
+  const chooseTarget=target=>{
+    if(!known.includes(target)||target===overviewTarget)return;
+    heldOverviewPointer=null;
+    overviewTarget=target;overviewTargetNotice='';saveOverviewTarget();
+    for(const select of content.querySelectorAll('select'))if(select.dataset.overviewTargetPicker)select.value=target;
+    comparisonUI.loading();route(true);
+  };
+  const comparisonUI=comparePanel(summary.nodes,picked,range,metric,overviewTargetField('测试点','测试点','compare',targetOptions,targetID,chooseTarget));
+  const selection=el('section','panel overview-selection');
+  const overviewField=overviewTargetField('统一观测目标','首页公共目标','overview',targetOptions,targetID,chooseTarget);
+  selection.append(overviewField,el('p','route-meta','节点卡片、曲线和详情入口使用同一目标；未接入的节点不会沿用其他目标数据。'));
+  if(targetNotice)selection.append(el('p','route-meta',targetNotice));
+  content.append(selection);
   const grid=el('section','node-grid');grid.dataset.target=targetID;summary.nodes.forEach(node=>grid.append(renderNodeCard(node,targetID,summary.active_alert_events||[])));content.append(grid);
   const trafficRequest=window.TinyProbeTraffic?window.TinyProbeTraffic.loadOverview(content,context):Promise.resolve(false);
-  const compare=el('section','compare-section');compare.append(sectionHead('同目标 · 同指标比较',routeTargetLabel(targetID)+' · 最近 1 小时'));const panel=el('div','compare-panel');const toolbar=el('div','compare-toolbar');const copy=el('div');copy.append(el('strong','','跨节点趋势'),el('p','compare-subtitle','统一目标和纵轴，只比较同一种指标'));const tabs=el('div','metric-tabs');['latency','p95','jitter','loss'].forEach((metric,index)=>{const button=el('button','metric-tab'+(metric===overviewMetric?' active':''),metricMeta[metric].label);button.dataset.metric=metric;tabs.append(button);});toolbar.append(copy,tabs);panel.append(toolbar);const legendHost=el('div','legend-host');const wrap=el('div','compare-chart-wrap');const canvas=el('canvas','chart compare-chart');canvas.setAttribute('role','img');canvas.setAttribute('aria-label','节点同目标同指标比较趋势图');const tooltip=el('div','compare-tooltip');tooltip.hidden=true;wrap.append(canvas,tooltip,el('p','chart-caption','空白区间表示未收到采样；指向曲线可查看该时刻精确值'));panel.append(legendHost,wrap);compare.append(panel);content.append(compare);
-  tabs.addEventListener('click',event=>{const selected=event.target.dataset.metric;if(selected&&selected!==overviewMetric){overviewMetric=selected;route(true);}});
-  wrap.replaceChildren(el('div','chart compare-chart alert-empty','正在读取比较曲线…'));panel.setAttribute('aria-busy','true');
+  const {section:compare,panel,legends,wrap}=comparisonUI;
+  compare.dataset.view=compareView;content.append(compare);
   const recent=el('section','recent-alerts');const recentHead=sectionHead('最近告警','最近 24 小时 · 最多 5 条');const allAlerts=el('a','text-button','查看全部 →');allAlerts.href='#/alerts?state=all&range=24h';recentHead.append(allAlerts);recent.append(recentHead);const alertList=el('div','alert-list compact');alertList.append(el('div','alert-empty','正在读取最近告警…'));recent.append(alertList);recent.setAttribute('aria-busy','true');content.append(recent);
-  if(!preserve && !(context.preserve && heldTrafficPointer !== null)){context.commit(content);freshness.replaceChildren(el('span','sync-dot'),'节点摘要已显示 · 正在读取曲线和告警');}
-  const drawComparison=comparison=>mountChart(canvas,comparison.series.map((item,index)=>({name:item.display_name||item.node_id,color:colors[index%colors.length],points:item.points})),metricMeta[metric].unit,tooltip);
+  const commitOverview=()=>{
+    context.commit(content);overviewTarget=targetID||'chongqing-unicom';overviewTargetNotice=targetNotice;saveOverviewTarget();
+  };
+  const committedEarly=!preserve&&!holdOverviewCommit(context);
+  if(committedEarly){commitOverview();freshness.replaceChildren(el('span','sync-dot'),'节点摘要已显示 · 正在读取曲线和告警');}
+  const nodeColors=new Map(summary.nodes.map((node,index)=>[node.node_id,colors[index%colors.length]]));
+  let mountComparison;
   const sectionFailed=result=>{if(result.error&&(preserve||result.error.status===401||result.error.status===403))throw result.error;};
   const [comparison,alerts,trafficFailed]=await Promise.all([
     comparisonRequest.then(result=>{
       if(!context.current())return result;sectionFailed(result);
-      if(!result.error)result={...result,data:{...result.data,series:result.data.series.filter(item=>visibleNodeIDs.has(item.node_id))}};
       panel.setAttribute('aria-busy','false');
-      if(result.error){wrap.replaceChildren(el('div','chart compare-chart alert-empty','比较曲线读取失败，将在下次更新时重试。'));}
-      else{legendHost.replaceChildren(legend(result.data.series,metric));wrap.replaceChildren(canvas,tooltip,el('p','chart-caption','空白区间表示未收到采样；指向曲线可查看该时刻精确值'));if(!preserve)drawComparison(result.data);}
+      if(result.error){
+        wrap.replaceChildren(el('p','compare-empty','比较曲线读取失败，将在下次更新时重试。'));
+      }else{
+        const series=result.data.series.filter(item=>picked.has(item.node_id)&&item.target_id===targetID).map(item=>({...item,color:nodeColors.get(item.node_id)}));
+        if(series.length){
+          legends.replaceChildren(el('p','compare-legend-caption','各节点在所选时段的最后采样'),legend(series,metric));
+          mountComparison=renderCompareChart(wrap,{...result.data,series},metric);
+          if(committedEarly)mountComparison();
+        }else{
+          wrap.replaceChildren(el('p','compare-empty',!picked.size?'请选择要比较的节点。':'此目标暂无比较数据。'));
+        }
+      }
       return result;
     }),
     alertsRequest.then(result=>{
@@ -241,8 +430,8 @@ async function renderOverview(context) {
     }),
     trafficRequest
   ]);
-  if(!context.current() || (preserve && heldTrafficPointer !== null))return;
-  if(preserve){context.commit(content);drawComparison(comparison.data);}
+  if(!context.current()||holdOverviewCommit(context))return;
+  if(!committedEarly){commitOverview();mountComparison?.();}
   context.partialFailure=!!(comparison.error||alerts.error||trafficFailed);
   freshness.replaceChildren(el('span','sync-dot'+(context.partialFailure?' offline':'')),context.partialFailure?'节点摘要已显示 · 部分数据读取失败':'更新于 '+new Date(summary.generated_at).toLocaleTimeString());
 }
@@ -637,7 +826,7 @@ async function renderAppearance(context,signal){
 }
 
 // Initial navigation may replace the page; polling only commits a complete snapshot.
-async function route(background=false){
+async function route(background=false,polling=false){
   localTestCleanup?.();localTestCleanup=null;
   endAppearancePreview?.();endAppearancePreview=null;
   clearTimeout(refreshTimer);
@@ -650,6 +839,7 @@ async function route(background=false){
   const context={
     current,
     preserve,
+    polling,
     cached:false,
     request:url=>{
       const cached=navigationData.get(url);
@@ -661,11 +851,22 @@ async function route(background=false){
       const active=document.activeElement;
       const buttons=[...app.querySelectorAll('button,a,select,input,summary')];
       const focusedIndex=preserve?buttons.indexOf(active):-1;
+      const targetTop=focusedIndex>=0&&active.dataset.overviewTargetPicker?active.getBoundingClientRect().top:null;
       clearCharts();app.replaceChildren(content);renderedHash=hash;
       if(focusedIndex>=0){
-        const replacement=app.querySelectorAll('button,a,select,input,summary')[focusedIndex];
+        const controls=[...app.querySelectorAll('button,a,select,input,summary')];
+        const key=['overviewTargetPicker','compareNode','compareRange','comparePicker','compareTime','metric'].find(name=>active.dataset[name]);
+        const equivalent=key&&controls.find(control=>control.dataset[key]===active.dataset[key]);
+        const replacement=controls[focusedIndex];
         // Restore only the same control; never move focus to a different node/action.
-        if(replacement&&replacement.tagName===active.tagName&&replacement.textContent===active.textContent&&replacement.getAttribute('href')===active.getAttribute('href'))replacement.focus({preventScroll:true});
+        if(equivalent){
+          equivalent.focus({preventScroll:true});
+          if(targetTop!==null){
+            const shift=equivalent.getBoundingClientRect().top-targetTop;
+            if(Math.abs(shift)>1)window.scrollBy(0,shift);
+          }
+        }
+        else if(!key&&replacement&&replacement.tagName===active.tagName&&replacement.textContent===active.textContent&&replacement.getAttribute('href')===active.getAttribute('href'))replacement.focus({preventScroll:true});
       }
     }
   };
@@ -700,7 +901,7 @@ async function route(background=false){
     clearTimeout(deadline);
     if(current()){
       if(context.cached&&!context.partialFailure)freshness.replaceChildren(el('span','sync-dot'),'最近读取的数据 · 正在更新');
-      if(!onLocalTest&&!onTelegram&&!onAppearance)refreshTimer=setTimeout(()=>route(true),context.cached?1000:10000);
+      if(!onLocalTest&&!onTelegram&&!onAppearance)refreshTimer=setTimeout(()=>route(true,true),context.cached?1000:10000);
       if(!context.cached&&!onLocalTest&&!onTelegram&&!onAppearance)setTimeout(()=>{if(current())warmNavigation();},500);
       if(!preserve&&!app.contains(document.activeElement))app.focus({preventScroll:true});
     }
@@ -840,6 +1041,32 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .appearance-actions .appearance-save:hover:not(:disabled){background:var(--accent-hover)}
 .appearance-actions .button:disabled{opacity:.55;cursor:default}
 .appearance-status{margin:0;color:var(--muted);font-size:13px}
+.compare-controls .compare-toolbar{flex-wrap:wrap;gap:10px 14px}
+.compare-target-field{flex:1 1 310px;min-width:0;max-width:min(460px,100%);font-size:12px}
+.compare-target-field .filter-select{width:100%;min-width:0;min-height:44px;padding-right:24px;font:inherit;font-size:14px}
+.compare-controls :is(.metric-tab,.range-button){min-height:38px}
+.compare-node-filter{padding:0 18px 8px;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:13px}
+.compare-node-filter summary{width:fit-content;padding:10px 4px;cursor:pointer;color:var(--blue)}
+.compare-node-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:5px 14px;max-height:210px;overflow:auto}
+.compare-node-option{display:flex;align-items:center;gap:9px;min-height:44px;padding:4px 8px;border-radius:8px;background:var(--bg);overflow-wrap:anywhere;cursor:pointer}
+.compare-node-option input{flex:none;width:16px;height:16px;accent-color:var(--accent)}
+.compare-node-actions{display:flex;gap:8px;padding-bottom:5px}
+.compare-node-actions .button{min-height:44px}
+.compare-legend-caption{margin:0 0 6px;color:var(--muted);font-size:11px}
+.compare-empty{display:grid;place-items:center;min-height:84px;margin:0;color:var(--muted);font-size:13px;text-align:center}
+.compare-panel[aria-busy="true"] .compare-empty{min-height:285px}
+.compare-plot{position:relative}
+.compare-guide{position:absolute;inset-block:18px 26px;border-left:1px dashed var(--muted);pointer-events:none}
+.compare-minute{margin-top:10px;padding:10px 12px;background:var(--bg);border:1px solid var(--line-soft);border-radius:9px}
+.compare-minute-time{font-size:12px}
+.compare-time-controls{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:10px}
+.compare-time-controls button{width:44px;height:44px;margin:0;font-size:19px}
+.compare-time-controls button:disabled{opacity:.45;cursor:default}
+.compare-time-slider{width:100%;margin:0;accent-color:var(--accent)}
+.compare-minute-rows{margin:6px 0 0;padding:0;list-style:none;font-size:12px}
+.compare-minute-rows li{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,2fr);gap:8px;align-items:center;padding:7px 0;overflow-wrap:anywhere}
+.compare-minute-rows li+li{border-top:1px solid var(--line-soft)}
+.compare-minute-rows strong{text-align:right}
 @media(max-width:1020px){
   .topbar-inner{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
   .topbar .account-area{grid-column:2;grid-row:1}
@@ -848,6 +1075,10 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 @media(max-width:620px){
   .account-area .freshness{display:none}
   .appearance-form{padding:16px}
+  .compare-controls .compare-toolbar{align-items:center;justify-content:flex-start}
+  .compare-target-field{flex:none;width:100%}
+  .compare-controls .metric-tabs{max-width:100%}
+  .compare-node-list{grid-template-columns:minmax(0,1fr)}
 }
 
 `

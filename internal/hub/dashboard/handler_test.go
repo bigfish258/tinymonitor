@@ -146,7 +146,7 @@ func TestHandlerExposesOneNodeThroughReadOnlySummaryAPI(t *testing.T) {
 	assetRequest := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)
 	assetResponse := httptest.NewRecorder()
 	handler.ServeHTTP(assetResponse, assetRequest)
-	for _, expected := range []string{"数据已过期", "Swap", "磁盘", "RX 累计", "TX 累计", "pointermove", "指向曲线可查看该时刻精确值", "告警记录", "notification_failed", "TELEGRAM DEEP LINK"} {
+	for _, expected := range []string{"数据已过期", "Swap", "磁盘", "RX 累计", "TX 累计", "pointermove", "对照分钟", "告警记录", "notification_failed", "TELEGRAM DEEP LINK"} {
 		if !strings.Contains(assetResponse.Body.String(), expected) {
 			t.Fatalf("Dashboard JavaScript missing %q", expected)
 		}
@@ -311,7 +311,8 @@ func TestHandlerRejectsInvalidHistoryRequests(t *testing.T) {
 		{path: "/api/ui/v1/nodes/bad%2Fid?range=24h", want: http.StatusBadRequest},
 		{path: "/api/ui/v1/nodes/tokyo-01?range=forever", want: http.StatusBadRequest},
 		{path: "/api/ui/v1/compare?metric=cpu&range=1h", want: http.StatusBadRequest},
-		{path: "/api/ui/v1/compare?metric=latency&range=24h", want: http.StatusBadRequest},
+		{path: "/api/ui/v1/compare?metric=latency&target=cq&range=30d", want: http.StatusBadRequest},
+		{path: "/api/ui/v1/compare?metric=latency&target=cq&range=24h&node=bad%2Fid", want: http.StatusBadRequest},
 	}
 	for _, test := range tests {
 		response := httptest.NewRecorder()

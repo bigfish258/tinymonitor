@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"tinyprobe/internal/hub/appearance"
+	"tinyprobe/internal/hub/capacity"
 	"tinyprobe/internal/hub/ipinfo"
 	"tinyprobe/internal/hub/storage"
 	"tinyprobe/internal/protocol"
@@ -289,6 +290,8 @@ type comparePoint struct {
 	At        time.Time `json:"at"`
 	Value     *float64  `json:"value"`
 	GapBefore bool      `json:"gap_before"`
+	Sent      *int      `json:"sent"`
+	Received  int       `json:"received"`
 }
 
 type compareSeries struct {
@@ -302,29 +305,52 @@ type compareSeries struct {
 }
 
 func (handler *Handler) serveCompare(response http.ResponseWriter, request *http.Request) {
-	targetID := request.URL.Query().Get("target")
+	query := request.URL.Query()
+	targetID := query.Get("target")
 	if !protocol.ValidIdentifier(targetID) {
 		writeAPIError(response, "a valid target id is required", http.StatusBadRequest)
 		return
 	}
-	metric := request.URL.Query().Get("metric")
+	metric := query.Get("metric")
 	if metric != "latency" && metric != "p95" && metric != "jitter" && metric != "loss" {
 		writeAPIError(response, "metric must be one of latency, p95, jitter, loss", http.StatusBadRequest)
 		return
 	}
-	rangeName := request.URL.Query().Get("range")
-	if rangeName != "1h" {
-		writeAPIError(response, "compare range must be 1h", http.StatusBadRequest)
+	rangeName := query.Get("range")
+	if rangeName == "" {
+		rangeName = "1h"
+	}
+	if rangeName != "1h" && rangeName != "24h" {
+		writeAPIError(response, "compare range must be 1h or 24h", http.StatusBadRequest)
 		return
 	}
+	nodeIDs := query["node"]
+	if len(nodeIDs) > capacity.MaxRecords {
+		writeAPIError(response, "too many comparison nodes", http.StatusBadRequest)
+		return
+	}
+	selected := make(map[string]bool, len(nodeIDs))
+	for _, nodeID := range nodeIDs {
+		if !protocol.ValidIdentifier(nodeID) {
+			writeAPIError(response, "invalid comparison node id", http.StatusBadRequest)
+			return
+		}
+		selected[nodeID] = true
+	}
 	now := handler.currentTime()
-	summaries, err := handler.store.NodesForTarget(request.Context(), targetID, now)
+	end := now.Truncate(time.Minute)
+	start := end.Add(-historyRanges[rangeName].Duration)
+	ctx := request.Context()
+	summaries, err := handler.store.NodesForTarget(ctx, targetID, now)
 	if err != nil {
 		writeAPIError(response, "comparison unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	series := make([]compareSeries, 0, len(summaries))
 	for _, summary := range summaries {
+		if len(selected) > 0 && !selected[summary.NodeID] {
+			continue
+		}
 		item := compareSeries{NodeID: summary.NodeID, DisplayName: summary.DisplayName, RegionLabel: summary.RegionLabel, TargetID: targetID, Online: summary.Online, Points: []comparePoint{}}
 		for _, known := range summary.KnownTargets {
 			if known == targetID {
@@ -333,13 +359,27 @@ func (handler *Handler) serveCompare(response http.ResponseWriter, request *http
 			}
 		}
 		if item.TargetAvailable {
-			points, historyErr := handler.store.History(request.Context(), summary.NodeID, item.TargetID, now.Add(-time.Hour), now, time.Minute)
+			points, historyErr := handler.store.History(ctx, summary.NodeID, targetID, start, end, time.Minute)
 			if historyErr != nil {
 				writeAPIError(response, "comparison unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			for _, point := range points {
-				item.Points = append(item.Points, comparePoint{At: point.BucketAt, Value: historyMetricValue(point, metric), GapBefore: point.GapBefore})
+			if len(points) > 0 {
+				counts, countErr := handler.store.CompareProbeCounts(ctx, summary.NodeID, targetID, start, end)
+				if countErr != nil {
+					writeAPIError(response, "comparison unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				for _, point := range points {
+					entry := comparePoint{At: point.BucketAt, GapBefore: point.GapBefore, Received: point.Successful}
+					count, ok := counts[point.BucketAt]
+					// Raw samples may have expired, or a late sample may still await rollup.
+					if ok && count.Samples == point.Planned && count.Received == point.Successful {
+						entry.Sent = &count.Sent
+					}
+					entry.Value = compareMetricValue(point, entry.Sent, metric)
+					item.Points = append(item.Points, entry)
+				}
 			}
 		}
 		series = append(series, item)
@@ -348,12 +388,14 @@ func (handler *Handler) serveCompare(response http.ResponseWriter, request *http
 		GeneratedAt       time.Time       `json:"generated_at"`
 		Metric            string          `json:"metric"`
 		Range             string          `json:"range"`
+		StartAt           time.Time       `json:"start_at"`
+		EndAt             time.Time       `json:"end_at"`
 		ResolutionSeconds int64           `json:"resolution_seconds"`
 		Series            []compareSeries `json:"series"`
-	}{now, metric, rangeName, 60, series})
+	}{now, metric, rangeName, start, end, 60, series})
 }
 
-func historyMetricValue(point storage.HistoryPoint, metric string) *float64 {
+func compareMetricValue(point storage.HistoryPoint, sent *int, metric string) *float64 {
 	switch metric {
 	case "latency":
 		return point.CurrentRTTMS
@@ -362,11 +404,12 @@ func historyMetricValue(point storage.HistoryPoint, metric string) *float64 {
 	case "jitter":
 		return point.JitterMS
 	case "loss":
-		value := point.LossPercent
-		return &value
-	default:
-		return nil
+		if sent != nil && *sent > 0 {
+			value := float64(*sent-point.Successful) / float64(*sent) * 100
+			return &value
+		}
 	}
+	return nil
 }
 
 func (handler *Handler) currentTime() time.Time {

@@ -4,6 +4,8 @@ tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS �
 
 **[在线体验](https://bigfish258.github.io/tinymonitor/)** · 使用模拟数据，无需安装或登录。
 
+在首页「同目标 · 同指标比较」选 24 小时，只选 `datawave-sg` 和 `nosla-lax`，用「测试点」切换重庆联通原参考点和 V5。可以查看同一分钟的延迟或丢包。选 V5 后，把图下方的对照滑块移到最右，再点一次「前一分钟」，即可看到「缺采样」和「无回包」。
+
 发行包、程序、服务、系统账户和配置路径使用 `tinyprobe` 标识。复制命令时请保留这些名称。
 
 ## 安装 Hub
@@ -22,10 +24,10 @@ tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS �
 
 ### 运行一键安装
 
-在空白 VPS 的 root 终端执行 `v0.1.4` 首装命令。
+在空白 VPS 的 root 终端执行 `v0.1.5` 首装命令。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.4/install.sh | bash -s -- --address auto --accept-acme-terms'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.5/install.sh | bash -s -- --address auto --accept-acme-terms'
 ```
 
 `--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。用域名或手动指定 IPv4 时，把 `auto` 换成对应地址。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。自选端口、域名和预检的用法见 [Hub 安装选项](deploy/hub/README.md#安装前)。
@@ -41,10 +43,10 @@ bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -
 
 ## 更新已有 Hub
 
-在**运行 Hub 的 VPS** 上执行 `v0.1.4` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
+在**运行 Hub 的 VPS** 上执行 `v0.1.5` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.4/update-hub.sh | bash'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.5/update-hub.sh | bash'
 ```
 
 脚本下载并校验更新包，备份现有 SQLite 和旧程序，只短暂重启 Hub。若新版登录入口健康检查失败，脚本会尝试回退旧程序。成功后用原账号重新登录。已有节点和历史保留，Agent 继续上报。[更新与回退说明](deploy/hub/README.md#原地更新-hub)

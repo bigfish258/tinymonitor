@@ -22,10 +22,10 @@ Hub 由一台 VPS 负责，节点从你自己的 Hub 下载 Agent 并注册。�
 
 面板和上报各用一个空闲端口，避开 80 和 4312。安装器会检查服务能否绑定所选端口。生成的 Agent 命令和换证检查也使用这些端口。
 
-可用以下 `v0.1.4` 命令预检自选端口。
+可用以下 `v0.1.5` 命令预检自选端口。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.4/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.5/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
 ```
 
 <a id="retry-first-certificate"></a>
@@ -107,10 +107,10 @@ sudo /usr/local/bin/tinyprobe-hub uninstall --apply
 
 ## 维护者构建 Release 附件
 
-在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.4` 为例，构建指定标签的首装和更新附件。
+在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.5` 为例，构建指定标签的首装和更新附件。
 
 ```bash
-python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.4 --output dist/hub-v0.1.4
+python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.5 --output dist/hub-v0.1.5
 ```
 
 | 附件 | 内容 |

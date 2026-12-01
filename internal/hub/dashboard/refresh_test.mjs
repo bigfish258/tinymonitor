@@ -36,6 +36,7 @@ class Element {
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   contains(element) { return this === element || this.children.some(child => child instanceof Element && child.contains(element)); }
   getContext() { return new Proxy({}, {get: () => () => {}}); }
+  getBoundingClientRect() { return {top: 0}; }
   get clientWidth() { return 500; }
   get clientHeight() { return 220; }
   get scrollWidth() { return 1440; }
@@ -51,6 +52,7 @@ const generated_at = '2026-09-09T03:00:00Z';
 const registrations=[];let postRequests=0;
 let overviewNodes=[node],activeEvents=[],recentEvents=[];
 const requests=[];
+let comparisonFixture;
 const fixture = url => url==='/api/admin/v1/nodes'?{nodes:registrations,static_count:3,max_active:8,install_command:'trusted-install-command',rejoin_command:'trusted-rejoin-command'}:url.includes('/compare?') ? {series: overviewNodes.map(n=>{const target=new URLSearchParams(url.split('?')[1]).get('target');return {node_id:n.node_id,target_id:target,online:n.online,target_available:(n.known_targets||n.targets?.map(t=>t.target_id)||[]).includes(target),points:[]};})} : url.includes('/alerts?') ? {events: recentEvents, generated_at} : url.includes('/nodes/') ? {node, history: [], route: node.targets===null?{visibility:'visible',hops:[{number:1,address:'1.1.1.1'}]}:null, generated_at, primary_target_id: new URLSearchParams(url.split('?')[1]).get('target')||'cq', resolution_seconds: 60} : {nodes: overviewNodes, active_alert_events:activeEvents, generated_at};
 let hold = false, holdDetails = false, holdCompare = false, holdAlerts = false, respectAbort = false, failDetails = false, failCompare = false, failAlerts = false, compareStatus = 0, pending = [];
 const timers = new Map(); let timerID = 0;
@@ -80,6 +82,7 @@ const sandbox = {document, Event, URLSearchParams, AbortController, AbortSignal,
       if (failCompare && url.includes('/compare?')) throw new Error('network failure');
       if (failAlerts && url.includes('/alerts?')) throw new Error('alert failure');
       if (compareStatus && url.includes('/compare?')) return {ok:false,status:compareStatus,json:async()=>({error:'access denied'})};
+      if (comparisonFixture && url.includes('/compare?')) return {ok:true,json:async()=>comparisonFixture(url)};
       if (failDetails && url.includes('/nodes/')) throw new Error('detail failure');
       return {ok: true, json: async () => structuredClone(fixture(url))};
     };
@@ -491,5 +494,100 @@ toggle();
 assert.equal(displayedTheme(),'warm','a new browser can turn off the site default night theme');
 await reload();
 assert.equal(displayedTheme(),'warm','turning off a dark site persists across reloads');
+
+const comparisonStore=new Map();
+sandbox.sessionStorage={getItem:key=>comparisonStore.get(key)??null,setItem:(key,value)=>comparisonStore.set(key,value)};
+const originalTarget='chongqing-unicom',v5Target='chongqing-unicom-v5';
+overviewNodes=['alpha','bravo','charlie'].map(id=>({
+  node_id:id,display_name:id,online:true,targets:[{target_id:v5Target,current_rtt_ms:45}],
+  known_targets:id==='alpha'?[v5Target,originalTarget,'custom-point']:[v5Target],
+}));
+run("overviewTarget='chongqing-unicom-v5';saveOverviewTarget()");
+comparisonFixture=url=>{
+  const query=new URLSearchParams(url.split('?')[1]),selected=query.getAll('node'),end=Date.parse(generated_at);
+  const target=query.get('target'),loss=query.get('metric')==='loss',at=new Date(end-60000).toISOString();
+  return {
+    start_at:new Date(end-(query.get('range')==='24h'?24:1)*3600000).toISOString(),end_at:generated_at,
+    series:overviewNodes.filter(node=>!selected.length||selected.includes(node.node_id)).map(node=>{
+      const available=node.known_targets.includes(target);
+      const points=!available?[]:target===originalTarget?[{at,value:loss?0:9,sent:2,received:2}]:
+        node.node_id==='alpha'?[]:[{at,value:loss?100:null,sent:2,received:0}];
+      return {node_id:node.node_id,display_name:node.display_name,target_id:target,target_available:available,points};
+    }),
+  };
+};
+const compareCalls=()=>requests.filter(url=>url.includes('/compare?'));
+const queryOf=url=>new URLSearchParams(url.split('?')[1]);
+await reload();
+assert.equal(queryOf(compareCalls().at(-1)).get('range'),'1h','a fresh tab uses the original hour');
+assert.deepEqual(queryOf(compareCalls().at(-1)).getAll('node'),[],'initial comparison includes all visible nodes');
+const dismiss=app.querySelectorAll('input').find(input=>input.dataset.compareNode==='charlie');
+dismiss.checked=false;dismiss.listeners.change();await flush();
+assert.deepEqual(queryOf(compareCalls().at(-1)).getAll('node'),['alpha','bravo']);
+
+holdCompare=true;
+const hours=app.querySelectorAll('button').find(button=>button.dataset.compareRange==='24h');
+hours.listeners.click();await flush();
+assert.ok(!app.querySelector('.series-legend'),'new range hides the previous curves while loading');
+assert.equal(queryOf(compareCalls().at(-1)).get('range'),'24h');
+const stale=pending;pending=[];
+const lossButton=app.querySelectorAll('button').find(button=>button.dataset.metric==='loss');
+lossButton.listeners.click();await flush();
+holdCompare=false;await release();
+const updated=app.querySelector('.compare-section');
+assert.match(updated.querySelector('.compare-minute-rows').textContent,/alpha缺采样bravo无回包 · 回包 0 \/ 2 · 未响应 100%/);
+assert.doesNotMatch(updated.querySelector('.series-legend').textContent,/charlie/);
+stale.forEach(resolve=>resolve());await flush();
+assert.equal(app.querySelector('.compare-section'),updated,'a late range response never replaces the newer metric');
+await reload();
+assert.equal(queryOf(compareCalls().at(-1)).get('range'),'24h');
+assert.deepEqual(queryOf(compareCalls().at(-1)).getAll('node'),['alpha','bravo'],'a browser reload retains explicit comparison options');
+
+const targetControl=placement=>app.querySelectorAll('select').find(select=>select.dataset.overviewTargetPicker===placement);
+const options=select=>select.querySelectorAll('option').map(option=>option.value);
+const switchTarget=(select,target)=>{select.value=target;select.listeners.change();};
+const panelTarget=targetControl('compare'),topTarget=targetControl('overview');
+assert.deepEqual(options(panelTarget),options(topTarget),'both controls use the same available inventory');
+assert.ok(options(panelTarget).includes('custom-point'),'catalog keeps custom observed targets');
+panelTarget.focus();
+const beforePickerPoll=requests.length;
+await poll();
+assert.ok(requests.length>beforePickerPoll,'overview continues to fetch while interacting with the picker');
+assert.equal(targetControl('compare'),panelTarget,'poll does not replace the focused target picker');
+assert.equal(document.activeElement,panelTarget);
+
+holdCompare=true;
+switchTarget(panelTarget,originalTarget);
+assert.equal(topTarget.value,originalTarget,'lower picker sets the upper picker before the response');
+assert.ok(!app.querySelector('.series-legend'),'target change clears the previous chart immediately');
+await flush();
+const priorTargetQuery=queryOf(compareCalls().at(-1));
+assert.equal(priorTargetQuery.get('target'),originalTarget);
+assert.equal(priorTargetQuery.get('range'),'24h');
+assert.equal(priorTargetQuery.get('metric'),'loss');
+assert.deepEqual(priorTargetQuery.getAll('node'),['alpha','bravo']);
+const staleTarget=pending;pending=[];holdCompare=false;
+switchTarget(targetControl('overview'),v5Target);await flush();
+assert.equal(targetControl('compare').value,v5Target,'upper picker also sets the lower picker');
+staleTarget.forEach(resolve=>resolve());await flush();
+assert.match(app.querySelector('.compare-minute-rows').textContent,/alpha缺采样bravo无回包/,'a delayed previous target cannot repaint the current target');
+
+switchTarget(targetControl('compare'),originalTarget);await flush();
+assert.match(app.querySelector('.compare-minute-rows').textContent,/alpha回包 2 \/ 2 · 未响应 0.0 %bravo未接入此目标/);
+await reload();
+assert.equal(targetControl('compare').value,originalTarget);
+assert.equal(targetControl('overview').value,originalTarget,'reload reads the one shared target');
+const countBeforeClear=compareCalls().length;
+app.querySelectorAll('button').find(button=>button.textContent==='清空').listeners.click();await flush();
+assert.equal(compareCalls().length,countBeforeClear,'empty selection requests no history');
+assert.ok(app.querySelector('.compare-section').textContent.includes('请选择要比较的节点'));
+overviewNodes=[{...overviewNodes[0],known_targets:[v5Target],targets:[]}];
+await run('route(true)');
+assert.deepEqual(options(targetControl('compare')),[v5Target]);
+overviewNodes[0].known_targets=[];
+await run('route(true)');
+assert.equal(targetControl('compare').disabled,true,'an empty target directory cannot select a different point');
 console.log('PASS: polling/navigation regression; same-target overview, progressive cold loading, section failure, late responses, focus and authentication boundaries');
 console.log('PASS: reader theme, refresh, no network writes, draft, save and dark defaults');
+console.log('PASS: opt-in 24-hour comparison, identity filters, same-minute labels, stale responses and reload');
+console.log('PASS: shared target inventory, two-way selection, focused picker during polling, and distinct target series');
