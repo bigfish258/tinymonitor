@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 离线演示，使用 tinymonitor v0.1.3 (ed9dcc49708b4e3e1573a7d4a74c7df56b025e1a)，MIT -->
+<!-- 离线演示，使用 tinymonitor v0.1.4，MIT -->
 <html lang="zh-CN" data-theme="warm">
 <head>
   <meta charset="utf-8">
@@ -8,6 +8,100 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="tinymonitor · VPS 与地区线路参考">
   <title>tinymonitor</title>
+  <script>
+const demoPreferences = (() => {
+  const key = 'tinymonitor.demo.v0.1.3.appearance';
+  const defaults = {site_name: '', theme: 'warm'};
+  const names = ['warm', 'sea', 'berry', 'night'];
+  const validName = value => typeof value === 'string' && [...value].length <= 40 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+  let current = defaults;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved && validName(saved.site_name) && names.includes(saved.theme)) current = saved;
+  } catch {}
+  document.documentElement.dataset.theme = current.theme;
+  document.querySelector('meta[name="color-scheme"]').content = current.theme === 'night' ? 'dark' : 'light';
+  document.title = current.site_name || 'tinymonitor';
+  return {
+    read: () => current,
+    save(value) {
+      const siteName = typeof value.site_name === 'string' ? value.site_name.trim() : null;
+      if (!validName(siteName)) return '站名最多 40 个字符，不能包含控制字符。';
+      if (!names.includes(value.theme)) return '请选择已有主题。';
+      current = {site_name: siteName, theme: value.theme};
+      try { localStorage.setItem(key, JSON.stringify(current)); } catch {}
+    },
+  };
+})();
+
+(() => {
+  const root = document.documentElement;
+  const scheme = document.querySelector('meta[name="color-scheme"]');
+  const key = 'tinymonitor.demo.reader-theme';
+  const isLight = theme => theme === 'warm' || theme === 'sea' || theme === 'berry';
+  let siteTheme = root.dataset.theme;
+  let override = null, lastLight = null, preview = null, button;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved?.override === 'night' || isLight(saved?.override)) override = saved.override;
+    if (isLight(saved?.lastLight)) lastLight = saved.lastLight;
+  } catch {}
+
+  function remember() {
+    try { localStorage.setItem(key, JSON.stringify({override, lastLight})); } catch {}
+  }
+
+  function paint() {
+    const readerTheme = override ?? siteTheme;
+    if (isLight(readerTheme) && readerTheme !== lastLight) {
+      lastLight = readerTheme;
+      remember();
+    }
+    const theme = preview ?? readerTheme;
+    const dark = theme === 'night';
+    if (root.dataset.theme !== theme) {
+      root.dataset.theme = theme;
+      document.dispatchEvent(new Event('tinymonitor-theme-change'));
+    }
+    scheme.content = dark ? 'dark' : 'light';
+    if (button) {
+      button.setAttribute('aria-pressed', String(dark));
+      button.title = dark ? '关闭深色模式' : '开启深色模式';
+    }
+  }
+
+  window.TinyMonitorTheme = {
+    attach(control) {
+      button = control;
+      paint();
+    },
+    setSiteTheme(theme) {
+      siteTheme = theme;
+      paint();
+    },
+    setPreview(theme) {
+      preview = theme;
+      paint();
+    },
+    toggle() {
+      const pausedPreview = preview !== null;
+      preview = null;
+      if (root.dataset.theme === 'night') {
+        const light = lastLight ?? (isLight(siteTheme) ? siteTheme : 'warm');
+        override = light === siteTheme ? null : light;
+      } else {
+        override = 'night';
+      }
+      remember();
+      paint();
+      return pausedPreview;
+    },
+  };
+  paint();
+})();
+
+  </script>
   <style>
 :root {
   color-scheme: light;
@@ -259,6 +353,11 @@ body{background:var(--bg)}
 .topbar-inner{grid-template-columns:minmax(0,1fr) auto minmax(max-content,1fr);height:auto;min-height:64px;gap:14px;padding-block:9px}
 .topbar .brand{width:auto;min-width:0;overflow-wrap:anywhere}
 .brand-mark{flex:0 0 27px}
+.theme-toggle{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);cursor:pointer}
+.theme-toggle:hover{background:var(--raised)}
+.theme-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.theme-toggle[aria-pressed="false"] .theme-sun,.theme-toggle[aria-pressed="true"] .theme-moon{display:none}
+.account-area #logout{margin:0;min-height:44px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline-color:var(--focus)}
 .region-tile.no-sample{background:var(--empty);border-color:var(--empty-line);border-style:dashed;color:var(--muted)}
 .region-charts [aria-current=true]{outline-color:var(--accent)}
@@ -316,31 +415,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .demo-notice{padding:6px 12px;background:var(--raised);color:var(--muted);text-align:center;font-size:12px;line-height:1.45}.demo-notice strong{color:var(--text)}
   </style>
   <script>
-const demoPreferences = (() => {
-  const key = 'tinymonitor.demo.v0.1.3.appearance';
-  const defaults = {site_name: '', theme: 'warm'};
-  const names = ['warm', 'sea', 'berry', 'night'];
-  const validName = value => typeof value === 'string' && [...value].length <= 40 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
-  let current = defaults;
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (saved && validName(saved.site_name) && names.includes(saved.theme)) current = saved;
-  } catch {}
-  document.documentElement.dataset.theme = current.theme;
-  document.querySelector('meta[name="color-scheme"]').content = current.theme === 'night' ? 'dark' : 'light';
-  document.title = current.site_name || 'tinymonitor';
-  return {
-    read: () => current,
-    save(value) {
-      const siteName = typeof value.site_name === 'string' ? value.site_name.trim() : null;
-      if (!validName(siteName)) return '站名最多 40 个字符，不能包含控制字符。';
-      if (!names.includes(value.theme)) return '请选择已有主题。';
-      current = {site_name: siteName, theme: value.theme};
-      try { localStorage.setItem(key, JSON.stringify(current)); } catch {}
-    },
-  };
-})();
-
 // 演示数据在浏览器内生成。所有请求都只在这里处理。
 (() => {
   const now = Date.now(), minute = 60_000, day = 1_440 * minute, mib = 1_048_576;
@@ -363,7 +437,7 @@ const demoPreferences = (() => {
     const observed = time(online ? 25_000 : 142 * minute);
     return {
       node_id:id, display_name:name, region_label:region, online, revoked:false, active_alerts:alerts,
-      last_seen_at:observed, agent_version:'v0.1.3-demo', config_digest:'演示配置', known_targets:known,
+      last_seen_at:observed, agent_version:'v0.1.4-demo', config_digest:'演示配置', known_targets:known,
       system:{cpu_percent:cpu,memory_used_bytes:[390,650,490][index]*mib,memory_total_bytes:2048*mib,
         swap_used_bytes:0,swap_total_bytes:0,disk_used_bytes:(8+index*3)*1024*mib,disk_total_bytes:64*1024*mib,
         rx_bytes:(1280+index*200)*mib,tx_bytes:(710+index*170)*mib},
@@ -465,7 +539,13 @@ function demoReadOnly(context, title) {
     <div class="topbar-inner">
       <a class="brand" href="#/" aria-label="返回总览"><span class="brand-mark" aria-hidden="true"></span><span><strong>tinymonitor</strong><small>PRIVATE OBSERVATORY</small></span></a>
       <nav class="topnav" aria-label="主导航"><a id="overview-link" class="nav-link active" href="#/">节点总览</a><a id="routes-link" class="nav-link" href="#/routes">地区线路参考</a><a id="local-test-link" class="nav-link" href="#/local-test">本机实测</a><a id="enroll-link" class="nav-link" href="#/enroll">节点接入</a><a id="alerts-link" class="nav-link" href="#/alerts?state=all&amp;range=24h">告警记录</a><a id="appearance-link" class="nav-link" href="#/appearance">外观</a></nav>
-      <div class="account-area"><div id="freshness" class="freshness"><span class="sync-dot"></span>等待第一份数据</div></div>
+      <div class="account-area">
+        <div id="freshness" class="freshness"><span class="sync-dot"></span>等待第一份数据</div>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false">
+          <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 15A9 9 0 0 1 9 3.2 9 9 0 1 0 20.8 15Z"/></svg>
+          <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+        </button>
+      </div>
     </div>
   </header>
   <main id="app" tabindex="-1"><div class="page-state">正在读取节点…</div></main>
@@ -788,7 +868,17 @@ function renderNodeCard(node, targetID, activeEvents=[]) {
 function sectionHead(title, meta) { const head = el('div','section-head'); head.append(el('h2','section-title',title),el('span','section-meta',meta)); return head; }
 function chartPanel(title, meta, className='') { const panel = el('section','panel '+className); panel.append(sectionHead(title,meta)); const wrap=el('div','chart-wrap'); const canvas=el('canvas','chart'); canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',title+'图'); wrap.append(canvas,el('div','chart-caption','空白区间表示未收到采样，不补零')); panel.append(wrap); return {panel,canvas}; }
 function mountChart(canvas, datasets, unit, tooltip, highlight) {
-  chartObservers.get(canvas)?.disconnect(); const redraw = () => drawChart(canvas,datasets,unit,highlight); redraw(); const observer = new ResizeObserver(redraw); observer.observe(canvas); chartObservers.set(canvas,observer); const cleanup=()=>observer.disconnect(); chartCleanups.push(cleanup);
+  chartObservers.get(canvas)?.();
+  const redraw=()=>drawChart(canvas,datasets,unit,highlight);
+  redraw();
+  const observer=new ResizeObserver(redraw);
+  observer.observe(canvas);
+  document.addEventListener('tinymonitor-theme-change',redraw);
+  const cleanup=()=>{
+    observer.disconnect();
+    document.removeEventListener('tinymonitor-theme-change',redraw);
+  };
+  chartObservers.set(canvas,cleanup);chartCleanups.push(cleanup);
   if (tooltip) mountChartTooltip(canvas,tooltip,datasets,unit);
 }
 function mountChartTooltip(canvas,tooltip,datasets,unit) {
@@ -1172,13 +1262,22 @@ function showError(error){stateView('无法读取 Dashboard',error.message||'Hub
 
 const appearanceURL='/api/admin/v1/appearance';
 const themeLabels={warm:'暖白',sea:'海盐青',berry:'莓果紫',night:'深海夜色'};
+const readerTheme=window.TinyMonitorTheme;
+const themeToggle=document.querySelector('#theme-toggle');
 let endAppearancePreview=null;
-function applyAppearance(preference){
-  const name=preference.site_name||'tinymonitor';
-  document.documentElement.dataset.theme=preference.theme;
-  document.querySelector('meta[name="color-scheme"]').content=preference.theme==='night'?'dark':'light';
+let pauseAppearanceColorPreview=null;
+readerTheme.attach(themeToggle);
+themeToggle.addEventListener('click',()=>{
+  if(readerTheme.toggle())pauseAppearanceColorPreview?.();
+});
+function applySiteName(siteName){
+  const name=siteName||'tinymonitor';
   document.querySelector('.brand strong').textContent=name;
   document.title=name;
+}
+function applyAppearance(preference){
+  readerTheme.setSiteTheme(preference.theme);
+  applySiteName(preference.site_name);
 }
 async function appearanceRequest(options){
   const response=await fetch(appearanceURL,{cache:'no-store',credentials:'same-origin',...options});
@@ -1190,7 +1289,11 @@ async function renderAppearance(context,signal){
   let saved=await appearanceRequest({signal});
   if(!context.current())return;
   applyAppearance(saved);
-  endAppearancePreview=()=>applyAppearance(saved);
+  endAppearancePreview=()=>{
+    readerTheme.setPreview(null);
+    applySiteName(saved.site_name);
+    pauseAppearanceColorPreview=null;
+  };
   const content=el('div','appearance-page'),head=el('header','page-head');
   head.append(el('h1','','外观'));
   const form=el('form','panel appearance-form');
@@ -1201,12 +1304,14 @@ async function renderAppearance(context,signal){
   input.setAttribute('aria-describedby','appearance-name-note');
   const hint=el('small','','登录前也会显示。留空使用 tinymonitor，最多 40 个字符。');
   hint.id='appearance-name-note';nameLabel.append(input,hint);
-  const themeLabel=el('label','appearance-field','配色');
+  const themeLabel=el('label','appearance-field','站点配色');
   const theme=el('select','filter-select');theme.id='appearance-theme';
   for(const [value,label] of Object.entries(themeLabels)){
     const option=el('option','',label);option.value=value;theme.append(option);
   }
-  themeLabel.append(theme);
+  const themeHint=el('small','','页头的深色模式只影响当前浏览器。');
+  themeHint.id='appearance-theme-note';theme.setAttribute('aria-describedby',themeHint.id);
+  themeLabel.append(theme,themeHint);
   const preview=el('div','appearance-demo');
   preview.setAttribute('aria-hidden','true');
   preview.append(el('span','appearance-demo-blue'),el('span','appearance-demo-purple'),el('span','appearance-demo-warm'));
@@ -1215,11 +1320,17 @@ async function renderAppearance(context,signal){
   const status=el('p','appearance-status');status.setAttribute('role','status');
   const read=()=>({site_name:input.value.trim(),theme:theme.value});
   const fill=p=>{input.value=p.site_name;theme.value=p.theme;};
+  pauseAppearanceColorPreview=()=>{
+    if(!input.disabled&&input.getAttribute('aria-invalid')!=='true'){
+      status.textContent='已暂停配色预览，仍可保存演示设置。';
+    }
+  };
   const checkPreview=()=>{
     const draft=read(),valid=[...draft.site_name].length<=40&&!/[\u0000-\u001f\u007f-\u009f]/u.test(draft.site_name);
     const changed=draft.site_name!==saved.site_name||draft.theme!==saved.theme;
     input.setAttribute('aria-invalid',String(!valid));
-    applyAppearance(valid?draft:{...draft,site_name:saved.site_name});
+    applySiteName(valid?draft.site_name:saved.site_name);
+    readerTheme.setPreview(draft.theme!==saved.theme?draft.theme:null);
     save.disabled=!valid||!changed;
     status.textContent=!valid?'站名最多 40 个字符，不能包含控制字符。':changed?'正在预览，保存后刷新此演示仍可看到。':'当前已保存。';
   };

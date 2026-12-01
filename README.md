@@ -22,10 +22,10 @@ tinymonitor 是一套自托管的 VPS 监控工具。在每台要监控的 VPS �
 
 ### 运行一键安装
 
-在空白 VPS 的 root 终端执行 `v0.1.3` 首装命令。
+在空白 VPS 的 root 终端执行 `v0.1.4` 首装命令。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.3/install.sh | bash -s -- --address auto --accept-acme-terms'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.4/install.sh | bash -s -- --address auto --accept-acme-terms'
 ```
 
 `--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。用域名或手动指定 IPv4 时，把 `auto` 换成对应地址。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。自选端口、域名和预检的用法见 [Hub 安装选项](deploy/hub/README.md#安装前)。
@@ -41,17 +41,19 @@ bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -
 
 ## 更新已有 Hub
 
-在**运行 Hub 的 VPS** 上执行 `v0.1.3` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
+在**运行 Hub 的 VPS** 上执行 `v0.1.4` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.3/update-hub.sh | bash'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.4/update-hub.sh | bash'
 ```
 
 脚本下载并校验更新包，备份现有 SQLite 和旧程序，只短暂重启 Hub。若新版登录入口健康检查失败，脚本会尝试回退旧程序。成功后用原账号重新登录。已有节点和历史保留，Agent 继续上报。[更新与回退说明](deploy/hub/README.md#原地更新-hub)
 
 ## 设置网页外观
 
-登录后点顶部「外观」，可以改站名并选择暖白、海盐青、莓果紫或深海夜色。先预览，再保存。设置随 Hub 保存，登录页、导航和浏览器标签会一起更新，其他设备刷新后也能看到。留空使用 `tinymonitor`，默认配色为暖白。自定义站名在登录前也会显示。[外观说明](deploy/hub/README.md#网页外观)
+点页头右侧的月亮开启深海夜色，点太阳回到上次使用的浅色。当前浏览器会记住这项选择，切页、刷新和重新登录后仍可用。
+
+登录后点顶部「外观」，可以改站名和站点默认配色。点「保存」后，新站名会更新到登录页、导航和浏览器标签，使用站点配色的设备刷新后可看到新主题。站名留空时显示 `tinymonitor`，站点默认配色为暖白。[外观说明](deploy/hub/README.md#网页外观)
 
 `v0.1.3` 在本地 Debian 13 arm64 用测试证书验证过首装、Agent 接入及 15 个目标的上报。`v0.1.2` 在 Debian 13 amd64 VPS 验过公网 IPv4 首装与同机首报，Hub 原地更新流程在 Debian 13 amd64 和 arm64 环境验过。[Hub 安装与服务检查](deploy/hub/README.md)
 

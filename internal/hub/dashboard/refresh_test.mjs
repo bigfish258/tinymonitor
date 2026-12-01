@@ -6,6 +6,7 @@ import vm from 'node:vm';
 
 const go = readFileSync(new URL('./assets.go', import.meta.url), 'utf8');
 const source = go.split('const appJavaScript = `')[1].split('\n`')[0];
+const themeSource = readFileSync(new URL('../appearance/browser.js', import.meta.url), 'utf8');
 assert.ok(source, 'embedded script found');
 let document, replacements = 0, focusCalls = 0, disconnected = 0;
 class Element {
@@ -40,8 +41,11 @@ class Element {
   get scrollWidth() { return 1440; }
 }
 const app = new Element('main'), freshness = new Element('div');
-const ids = {'#app': app, '#freshness': freshness, '#overview-link': new Element('a'), '#alerts-link': new Element('a'), '#routes-link': new Element('a'), '#enroll-link': new Element('a')};
-document = {querySelector: id => ids[id], createElement: tag => new Element(tag), activeElement: null};
+const ids = {'#app': app, '#freshness': freshness, '#overview-link': new Element('a'), '#alerts-link': new Element('a'), '#routes-link': new Element('a'), '#enroll-link': new Element('a'), '#appearance-link': new Element('a'), '#theme-toggle': new Element('button'), '.brand strong': new Element('strong'), 'meta[name="color-scheme"]': new Element('meta')};
+document = Object.assign(new EventTarget(), {
+  documentElement: new Element('html'), querySelector: id => ids[id], createElement: tag => new Element(tag), activeElement: null,
+});
+let siteAppearance={site_name:'',theme:'warm'}, appearanceSaves=0;
 const node = {node_id: 'one', display_name: 'Node One', online: true, active_alerts: 0, targets: [{target_id: 'cq', current_rtt_ms: 170}]};
 const generated_at = '2026-09-09T03:00:00Z';
 const registrations=[];let postRequests=0;
@@ -50,7 +54,7 @@ const requests=[];
 const fixture = url => url==='/api/admin/v1/nodes'?{nodes:registrations,static_count:3,max_active:8,install_command:'trusted-install-command',rejoin_command:'trusted-rejoin-command'}:url.includes('/compare?') ? {series: overviewNodes.map(n=>{const target=new URLSearchParams(url.split('?')[1]).get('target');return {node_id:n.node_id,target_id:target,online:n.online,target_available:(n.known_targets||n.targets?.map(t=>t.target_id)||[]).includes(target),points:[]};})} : url.includes('/alerts?') ? {events: recentEvents, generated_at} : url.includes('/nodes/') ? {node, history: [], route: node.targets===null?{visibility:'visible',hops:[{number:1,address:'1.1.1.1'}]}:null, generated_at, primary_target_id: new URLSearchParams(url.split('?')[1]).get('target')||'cq', resolution_seconds: 60} : {nodes: overviewNodes, active_alert_events:activeEvents, generated_at};
 let hold = false, holdDetails = false, holdCompare = false, holdAlerts = false, respectAbort = false, failDetails = false, failCompare = false, failAlerts = false, compareStatus = 0, pending = [];
 const timers = new Map(); let timerID = 0;
-const sandbox = {document, URLSearchParams, AbortController, AbortSignal, location: {hash: '#/'},
+const sandbox = {document, Event, URLSearchParams, AbortController, AbortSignal, location: {hash: '#/'},
   window: {devicePixelRatio: 1, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }},
   getComputedStyle: () => ({getPropertyValue: token => {
     assert.match(token,/^--(?:muted|line-soft|warn-bg|warn-line|series-[1-5])$/);
@@ -62,6 +66,10 @@ const sandbox = {document, URLSearchParams, AbortController, AbortSignal, locati
   fetch: (url,options={}) => {
     requests.push(url);
     const resolve = () => {
+      if(url==='/api/admin/v1/appearance'){
+        if(options.method==='PUT'){appearanceSaves++;siteAppearance=JSON.parse(options.body);}
+        return {ok:true,json:async()=>({...siteAppearance})};
+      }
       if(options.method==='POST'){
         postRequests++;
         const body=JSON.parse(options.body);
@@ -81,12 +89,18 @@ const sandbox = {document, URLSearchParams, AbortController, AbortSignal, locati
     }) : Promise.resolve().then(resolve);
   }
 };
-let context = vm.createContext(sandbox);
+const loadApp=()=>{
+  document.documentElement.dataset.theme=siteAppearance.theme;
+  const target=vm.createContext({...sandbox});
+  vm.runInContext(themeSource,target);
+  vm.runInContext(source,target);
+  return target;
+};
+let context = loadApp();
 const run = expression => vm.runInContext(expression, context);
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 const release = async () => { const waiting = pending; pending = []; waiting.forEach(resolve => resolve()); await flush(); };
 const poll = () => { const entry = [...timers.entries()].find(([, t]) => t.ms === 10000 || t.ms === 1000); assert.ok(entry, 'poll scheduled'); timers.delete(entry[0]); return entry[1].fn(); };
-vm.runInContext(source, context);
 await flush();
 assert.ok(app.textContent.includes('节点总览'));
 assert.ok(app.querySelectorAll('a').some(link=>link.textContent==='节点详情 →'&&link.href==='#/nodes/one?range=24h&target=cq'),'overview carries the displayed target');
@@ -235,7 +249,7 @@ overviewNodes=[
   {node_id:'two',display_name:'节点二',online:true,active_alerts:1,targets:[{target_id:'public-dns',current_rtt_ms:22}]}
 ];
 activeEvents=[{id:9,node_id:'two',state:'active',rule_type:'p95',target_id:'public-dns',trigger_value:180,threshold:170,started_at:new Date(Date.now()-48*3600000).toISOString()}];
-const reload=async()=>{timers.clear();context=vm.createContext({...sandbox});vm.runInContext(source,context);await flush();};
+const reload=async()=>{timers.clear();context?.clearCharts();context=loadApp();await flush();};
 sandbox.location.hash='#/';await reload();
 let cards=app.querySelectorAll('.node-card');
 assert.ok(cards[0].textContent.includes('277.0')&&!cards[0].textContent.includes('11.0'),'card uses chosen target, not first');
@@ -419,4 +433,63 @@ assert.equal(app.querySelector('.node-traffic') === pressedTrafficLink, true, 'h
 sandbox.window.listeners.pointercancel(pointer);
 await run('route(true)');
 assert.notEqual(app.querySelector('.node-traffic'), pressedTrafficLink, 'redraw resumes after cancellation');
+
+const themeStore=new Map();
+sandbox.localStorage={getItem:key=>themeStore.get(key)??null,setItem:(key,value)=>themeStore.set(key,value)};
+const toggle=()=>ids['#theme-toggle'].listeners.click();
+const displayedTheme=()=>document.documentElement.dataset.theme;
+siteAppearance={site_name:'海岸站',theme:'sea'};
+sandbox.location.hash='#/';
+await reload();
+const requestCount=requests.length;
+let redraws=0;
+document.addEventListener('tinymonitor-theme-change',()=>{redraws++;},{once:true});
+toggle();
+assert.equal(displayedTheme(),'night');
+assert.equal(ids['#theme-toggle'].getAttribute('aria-pressed'),'true');
+assert.equal(redraws,1,'theme-dependent charts can repaint immediately');
+assert.equal(requests.length,requestCount,'shortcut issues no network request');
+await poll();
+assert.equal(displayedTheme(),'night','background refresh preserves reader mode');
+await reload();
+toggle();
+assert.equal(displayedTheme(),'sea','reloading in dark mode restores the previous light theme');
+
+toggle();
+sandbox.location.hash='#/appearance';
+await run('route()');
+let form=app.querySelector('form');
+const editTheme=value=>{form.querySelector('select').value=value;form.listeners.input();};
+editTheme('berry');
+assert.equal(displayedTheme(),'berry','draft theme previews over the personal mode');
+toggle();
+assert.equal(displayedTheme(),'night','shortcut can pause the preview without discarding the draft');
+assert.equal(form.querySelector('select').value,'berry');
+assert.match(form.querySelector('.appearance-status').textContent,/已暂停配色预览/);
+assert.equal(appearanceSaves,0);
+sandbox.location.hash='#/';
+await run('route()');
+assert.equal(displayedTheme(),'night','leaving the form returns to the personal mode');
+assert.equal(siteAppearance.theme,'sea','leaving only discards the draft');
+sandbox.location.hash='#/appearance';
+await run('route()');
+form=app.querySelector('form');editTheme('berry');
+await form.listeners.submit({preventDefault(){}});
+assert.equal(appearanceSaves,1);
+assert.equal(siteAppearance.theme,'berry');
+assert.equal(displayedTheme(),'night','saving site defaults preserves the personal mode');
+themeStore.clear();
+await reload();
+assert.equal(displayedTheme(),'berry','new browsers use the saved site theme');
+
+siteAppearance={site_name:'',theme:'night'};
+themeStore.clear();
+sandbox.location.hash='#/';
+await reload();
+assert.equal(displayedTheme(),'night');
+toggle();
+assert.equal(displayedTheme(),'warm','a new browser can turn off the site default night theme');
+await reload();
+assert.equal(displayedTheme(),'warm','turning off a dark site persists across reloads');
 console.log('PASS: polling/navigation regression; same-target overview, progressive cold loading, section failure, late responses, focus and authentication boundaries');
+console.log('PASS: reader theme, refresh, no network writes, draft, save and dark defaults');

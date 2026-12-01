@@ -70,6 +70,14 @@ func TestAppearanceUsesLoginAndPersistsEscapedText(t *testing.T) {
 	if !strings.Contains(initial.Body.String(), `data-theme="warm"`) || !strings.Contains(initial.Body.String(), "登录 · tinymonitor") {
 		t.Fatal("old Hub without appearance settings should render the defaults")
 	}
+	page := initial.Body.String()
+	themeScript := strings.Index(page, `src="/assets/appearance.js"`)
+	if themeScript < 0 || themeScript > strings.Index(page, `href="/assets/login.css"`) {
+		t.Fatal("the login page should set the reader theme before applying styles")
+	}
+	if asset := call(handler, "GET", "/assets/appearance.js", "", "", nil); asset.Code != 200 || asset.Body.String() != appearance.BrowserJS {
+		t.Fatal("the shared theme script should be available before login")
+	}
 	if got := call(handler, "PUT", path, update, origin, nil).Code; got != 401 {
 		t.Fatalf("anonymous write: %d", got)
 	}

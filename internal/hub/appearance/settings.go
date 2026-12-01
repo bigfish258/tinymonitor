@@ -19,6 +19,9 @@ import (
 //go:embed theme.css
 var CSS string
 
+//go:embed browser.js
+var BrowserJS string
+
 const maxSize = 2048
 
 type Preference struct {

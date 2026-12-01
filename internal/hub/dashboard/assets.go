@@ -8,6 +8,7 @@ const indexHTML = `<!doctype html>
   <meta name="color-scheme" content="{{.ColorScheme}}">
   <meta name="description" content="{{.Name}} · VPS 与地区线路参考">
   <title>{{.Name}}</title>
+  <script src="/assets/appearance.js"></script>
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/traffic.css">
 </head>
@@ -16,7 +17,13 @@ const indexHTML = `<!doctype html>
     <div class="topbar-inner">
       <a class="brand" href="#/" aria-label="返回总览"><span class="brand-mark" aria-hidden="true"></span><span><strong>{{.Name}}</strong><small>PRIVATE OBSERVATORY</small></span></a>
       <nav class="topnav" aria-label="主导航"><a id="overview-link" class="nav-link active" href="#/">节点总览</a><a id="routes-link" class="nav-link" href="#/routes">地区线路参考</a><a id="local-test-link" class="nav-link" href="#/local-test">本机实测</a><a id="enroll-link" class="nav-link" href="#/enroll">节点接入</a><a id="alerts-link" class="nav-link" href="#/alerts?state=all&amp;range=24h">告警记录</a>{{if .Editable}}<a id="appearance-link" class="nav-link" href="#/appearance">外观</a>{{end}}</nav>
-      <div class="account-area"><div id="freshness" class="freshness"><span class="sync-dot"></span>等待第一份数据</div></div>
+      <div class="account-area">
+        <div id="freshness" class="freshness"><span class="sync-dot"></span>等待第一份数据</div>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false">
+          <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 15A9 9 0 0 1 9 3.2 9 9 0 1 0 20.8 15Z"/></svg>
+          <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+        </button>
+      </div>
     </div>
   </header>
   <main id="app" tabindex="-1"><div class="page-state">正在读取节点…</div></main>
@@ -138,7 +145,17 @@ function renderNodeCard(node, targetID, activeEvents=[]) {
 function sectionHead(title, meta) { const head = el('div','section-head'); head.append(el('h2','section-title',title),el('span','section-meta',meta)); return head; }
 function chartPanel(title, meta, className='') { const panel = el('section','panel '+className); panel.append(sectionHead(title,meta)); const wrap=el('div','chart-wrap'); const canvas=el('canvas','chart'); canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',title+'图'); wrap.append(canvas,el('div','chart-caption','空白区间表示未收到采样，不补零')); panel.append(wrap); return {panel,canvas}; }
 function mountChart(canvas, datasets, unit, tooltip, highlight) {
-  chartObservers.get(canvas)?.disconnect(); const redraw = () => drawChart(canvas,datasets,unit,highlight); redraw(); const observer = new ResizeObserver(redraw); observer.observe(canvas); chartObservers.set(canvas,observer); const cleanup=()=>observer.disconnect(); chartCleanups.push(cleanup);
+  chartObservers.get(canvas)?.();
+  const redraw=()=>drawChart(canvas,datasets,unit,highlight);
+  redraw();
+  const observer=new ResizeObserver(redraw);
+  observer.observe(canvas);
+  document.addEventListener('tinymonitor-theme-change',redraw);
+  const cleanup=()=>{
+    observer.disconnect();
+    document.removeEventListener('tinymonitor-theme-change',redraw);
+  };
+  chartObservers.set(canvas,cleanup);chartCleanups.push(cleanup);
   if (tooltip) mountChartTooltip(canvas,tooltip,datasets,unit);
 }
 function mountChartTooltip(canvas,tooltip,datasets,unit) {
@@ -523,13 +540,22 @@ function showError(error){stateView('无法读取 Dashboard',error.message||'Hub
 
 const appearanceURL='/api/admin/v1/appearance';
 const themeLabels={warm:'暖白',sea:'海盐青',berry:'莓果紫',night:'深海夜色'};
+const readerTheme=window.TinyMonitorTheme;
+const themeToggle=document.querySelector('#theme-toggle');
 let endAppearancePreview=null;
-function applyAppearance(preference){
-  const name=preference.site_name||'tinymonitor';
-  document.documentElement.dataset.theme=preference.theme;
-  document.querySelector('meta[name="color-scheme"]').content=preference.theme==='night'?'dark':'light';
+let pauseAppearanceColorPreview=null;
+readerTheme.attach(themeToggle);
+themeToggle.addEventListener('click',()=>{
+  if(readerTheme.toggle())pauseAppearanceColorPreview?.();
+});
+function applySiteName(siteName){
+  const name=siteName||'tinymonitor';
   document.querySelector('.brand strong').textContent=name;
   document.title=name;
+}
+function applyAppearance(preference){
+  readerTheme.setSiteTheme(preference.theme);
+  applySiteName(preference.site_name);
 }
 async function appearanceRequest(options){
   const response=await fetch(appearanceURL,{cache:'no-store',credentials:'same-origin',...options});
@@ -541,7 +567,11 @@ async function renderAppearance(context,signal){
   let saved=await appearanceRequest({signal});
   if(!context.current())return;
   applyAppearance(saved);
-  endAppearancePreview=()=>applyAppearance(saved);
+  endAppearancePreview=()=>{
+    readerTheme.setPreview(null);
+    applySiteName(saved.site_name);
+    pauseAppearanceColorPreview=null;
+  };
   const content=el('div','appearance-page'),head=el('header','page-head');
   head.append(el('h1','','外观'));
   const form=el('form','panel appearance-form');
@@ -552,12 +582,14 @@ async function renderAppearance(context,signal){
   input.setAttribute('aria-describedby','appearance-name-note');
   const hint=el('small','','登录前也会显示。留空使用 tinymonitor，最多 40 个字符。');
   hint.id='appearance-name-note';nameLabel.append(input,hint);
-  const themeLabel=el('label','appearance-field','配色');
+  const themeLabel=el('label','appearance-field','站点配色');
   const theme=el('select','filter-select');theme.id='appearance-theme';
   for(const [value,label] of Object.entries(themeLabels)){
     const option=el('option','',label);option.value=value;theme.append(option);
   }
-  themeLabel.append(theme);
+  const themeHint=el('small','','页头的深色模式只影响当前浏览器。');
+  themeHint.id='appearance-theme-note';theme.setAttribute('aria-describedby',themeHint.id);
+  themeLabel.append(theme,themeHint);
   const preview=el('div','appearance-demo');
   preview.setAttribute('aria-hidden','true');
   preview.append(el('span','appearance-demo-blue'),el('span','appearance-demo-purple'),el('span','appearance-demo-warm'));
@@ -566,11 +598,17 @@ async function renderAppearance(context,signal){
   const status=el('p','appearance-status');status.setAttribute('role','status');
   const read=()=>({site_name:input.value.trim(),theme:theme.value});
   const fill=p=>{input.value=p.site_name;theme.value=p.theme;};
+  pauseAppearanceColorPreview=()=>{
+    if(!input.disabled&&input.getAttribute('aria-invalid')!=='true'){
+      status.textContent='已暂停配色预览，仍可保存站点设置。';
+    }
+  };
   const checkPreview=()=>{
     const draft=read(),valid=[...draft.site_name].length<=40&&!/[\u0000-\u001f\u007f-\u009f]/u.test(draft.site_name);
     const changed=draft.site_name!==saved.site_name||draft.theme!==saved.theme;
     input.setAttribute('aria-invalid',String(!valid));
-    applyAppearance(valid?draft:{...draft,site_name:saved.site_name});
+    applySiteName(valid?draft.site_name:saved.site_name);
+    readerTheme.setPreview(draft.theme!==saved.theme?draft.theme:null);
     save.disabled=!valid||!changed;
     status.textContent=!valid?'站名最多 40 个字符，不能包含控制字符。':changed?'正在预览，保存后对所有设备生效。':'当前已保存。';
   };
@@ -779,6 +817,11 @@ body{background:var(--bg)}
 .topbar-inner{grid-template-columns:minmax(0,1fr) auto minmax(max-content,1fr);height:auto;min-height:64px;gap:14px;padding-block:9px}
 .topbar .brand{width:auto;min-width:0;overflow-wrap:anywhere}
 .brand-mark{flex:0 0 27px}
+.theme-toggle{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);cursor:pointer}
+.theme-toggle:hover{background:var(--raised)}
+.theme-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.theme-toggle[aria-pressed="false"] .theme-sun,.theme-toggle[aria-pressed="true"] .theme-moon{display:none}
+.account-area #logout{margin:0;min-height:44px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline-color:var(--focus)}
 .region-tile.no-sample{background:var(--empty);border-color:var(--empty-line);border-style:dashed;color:var(--muted)}
 .region-charts [aria-current=true]{outline-color:var(--accent)}

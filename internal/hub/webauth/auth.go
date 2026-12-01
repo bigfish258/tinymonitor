@@ -131,7 +131,7 @@ func (a *Auth) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/login", "/assets/login.css", "/assets/login.js", "/assets/session.js":
+		case "/login", "/assets/login.css", "/assets/login.js", "/assets/session.js", "/assets/appearance.js":
 			if r.Method != "GET" && r.Method != "HEAD" {
 				reply(w, 405, "不支持此操作。")
 				return
@@ -145,6 +145,8 @@ func (a *Auth) Wrap(next http.Handler) http.Handler {
 				content, kind = appearance.CSS+loginCSS, "text/css; charset=utf-8"
 			case "/assets/login.js":
 				content, kind = loginJS, "text/javascript; charset=utf-8"
+			case "/assets/appearance.js":
+				content, kind = appearance.BrowserJS, "text/javascript; charset=utf-8"
 			case "/assets/session.js":
 				content, kind = sessionJS, "text/javascript; charset=utf-8"
 			}

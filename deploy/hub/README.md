@@ -22,10 +22,10 @@ Hub 由一台 VPS 负责，节点从你自己的 Hub 下载 Agent 并注册。�
 
 面板和上报各用一个空闲端口，避开 80 和 4312。安装器会检查服务能否绑定所选端口。生成的 Agent 命令和换证检查也使用这些端口。
 
-可用以下 `v0.1.3` 命令预检自选端口。
+可用以下 `v0.1.4` 命令预检自选端口。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.3/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.4/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
 ```
 
 <a id="retry-first-certificate"></a>
@@ -76,7 +76,9 @@ sudo bash -e -c '
 
 ## 网页外观
 
-装有外观功能的 Hub 可以在顶部「外观」中更改站名，或选择暖白、海盐青、莓果紫和深海夜色。修改时会在当前页面预览，点「保存」才会写入 Hub。其他设备刷新后会同步看到登录页、导航与浏览器标签的新站名和配色。
+装有外观功能的 Hub 可以在顶部「外观」中更改站名，或选择暖白、海盐青、莓果紫和深海夜色。修改时会在当前页面预览，点「保存」才会写入 Hub。其他设备刷新后会看到新站名，使用站点配色的浏览器也会看到新主题。
+
+页头右侧的月亮和太阳按钮用于当前浏览器。点月亮进入深海夜色，点太阳回到先前的浅色。没有浅色记录时优先使用站点的浅色配色，深色站点则回到暖白。切页、刷新和重新登录会沿用这个选择。「外观」里未保存的改动离开页面即撤销，点击页头开关可暂停配色预览，表单内容仍可保存。
 
 站名最多 40 个字符，留空时显示 `tinymonitor`。站名也显示在登录前的页面。点击「恢复默认」再保存，会恢复原站名和暖白主题。
 
@@ -105,10 +107,10 @@ sudo /usr/local/bin/tinyprobe-hub uninstall --apply
 
 ## 维护者构建 Release 附件
 
-在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.3` 为例，构建指定标签的首装和更新附件。
+在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.4` 为例，构建指定标签的首装和更新附件。
 
 ```bash
-python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.3 --output dist/hub-v0.1.3
+python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.4 --output dist/hub-v0.1.4
 ```
 
 | 附件 | 内容 |

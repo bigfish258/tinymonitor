@@ -57,6 +57,8 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		serveAsset(response, request, "text/javascript; charset=utf-8", iperfResultJS)
 	case "/":
 		handler.Appearance.ServePage(response, request, indexPage)
+	case "/assets/appearance.js":
+		serveAsset(response, request, "text/javascript; charset=utf-8", appearance.BrowserJS)
 	case "/assets/app.js":
 		serveAsset(response, request, "text/javascript; charset=utf-8", appJavaScript)
 	case "/assets/traffic.js":
