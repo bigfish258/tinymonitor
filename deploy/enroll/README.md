@@ -17,16 +17,9 @@
 
 ## 默认探测目标
 
-`v0.1.3` Hub 在 Agent 首次接入时提供这 12 个地区参考目标。地区页收到采样后会分别展示各格的数据。
+从 `v0.1.3` 起，新装 Agent 首次接入时会收到 15 个公共探测目标。其中 12 个用于地区页的城市与运营商对照，另有 2 个线路对照点和 1 个公共 DNS。地区页收到采样后才会显示对应格的数据。`v0.1.0` 至 `v0.1.2` 的默认清单有 4 个目标。
 
-| 城市 | 电信 | 联通 | 移动 |
-| --- | --- | --- | --- |
-| 重庆 | `chongqing-telecom` · `119.84.169.10` | `chongqing-unicom-v5` · `113.207.71.132` | `chongqing-mobile` · `218.201.4.3` |
-| 北京 | `beijing-telecom` · `106.37.71.253` | `beijing-unicom` · `123.124.147.249` | `beijing-mobile` · `221.179.155.161` |
-| 上海 | `shanghai-telecom` · `202.96.209.133` | `shanghai-unicom` · `220.196.190.1` | `shanghai-mobile` · `211.136.112.200` |
-| 广州 | `guangzhou-telecom` · `202.96.128.86` | `guangzhou-unicom` · `58.254.137.226` | `guangzhou-mobile` · `120.196.165.24` |
-
-另外保留两个重庆联通对照点 `chongqing-unicom`（`221.5.203.98`）、`chongqing-unicom-alt`（`221.7.92.98`）和公共 DNS `public-dns`（`1.1.1.1`），共 15 个目标。从 `v0.1.0` 到已发布的 `v0.1.2`，默认清单为重庆联通 V5 加上这三个地址。
+要查新装时的默认 ID 和地址，在 Hub 接入代码中搜索 `targets := []enrollment.Target`。已有节点配置了哪些探测目标，可以查看该 VPS 的 `/etc/tinyprobe/agent.json` 中的 `targets` 列表。[默认探测目标源码](../../cmd/tinyprobe-hub/main.go)
 
 「未接入」表示当前 VPS 还没有该格对应的目标。「暂无数据」表示目标已有配置，当前指标还没有数值。窗口内已有采样但每次都没有收到回包时，热力图显示 100% 未响应。
 
@@ -56,7 +49,7 @@ backup=$(mktemp /root/tinyprobe-agent-config.XXXXXXXX) &&
   editor /etc/tinyprobe/agent.json
 ```
 
-在现有的 `targets` 数组末尾加一个对象，用逗号与上一项分隔。下面的地址只供示例，使用时换成你有权探测的 IP 或域名。
+在现有的 `targets` 数组末尾加一个对象，用逗号与上一项分隔。下面用的是保留给文档的示例地址。保存前，换成你有权探测的 IP 或域名。
 
 ```json
 {
