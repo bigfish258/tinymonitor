@@ -565,8 +565,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   const v5Rtt = {'demo-sin':179.3, 'demo-lax':145.3};
   const nodes = [
     ['demo-fra', '法兰克福', '德国', false, 0, 2.6, 0],
-    ['demo-sin', 'datawave-sg', '新加坡', true, -69, 9.5, 1],
-    ['demo-lax', 'nosla-lax', '美国', true, -21, 4.2, 0],
+    ['demo-sin', '示例节点 A', '新加坡', true, -69, 9.5, 1],
+    ['demo-lax', '示例节点 B', '美国', true, -21, 4.2, 0],
   ].map(([id, name, region, online, shift, cpu, alerts], index) => {
     const known = Object.keys(targets).filter(target => index !== 2 || target !== 'guangzhou-mobile');
     const observed = time(online ? 25_000 : 142 * minute);
@@ -585,7 +585,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
       }),
     };
   });
-  const recentAlert = {id:1,node_id:'demo-sin',display_name:'datawave-sg',region_label:'新加坡',target_id:'guangzhou-telecom',
+  const alertNode = nodes.find(node => node.node_id === 'demo-sin');
+  const recentAlert = {id:1,node_id:alertNode.node_id,display_name:alertNode.display_name,region_label:alertNode.region_label,target_id:'guangzhou-telecom',
     rule_type:'loss',state:'active',started_at:time(14*minute),trigger_value:72.9,threshold:20,trigger_notification_status:'disabled'};
   const alerts = [
     recentAlert,
