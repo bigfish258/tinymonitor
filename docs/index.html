@@ -442,7 +442,24 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .traffic-summary-value strong{font:600 14px var(--mono)}
 .traffic-summary-value.sum strong{color:var(--blue)}
 .traffic-summary-reason{grid-column:1/-1;font-size:12px}
+.traffic-cycle{margin-bottom:12px;padding:8px 12px;border:1px solid var(--line-soft);border-radius:10px;background:var(--bg)}
+.traffic-cycle-readout{display:grid;gap:4px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.traffic-cycle-readout p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.traffic-cycle-amount{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+.traffic-cycle-amount strong{color:var(--blue);font-size:16px;font-variant-numeric:tabular-nums}
+.node-cycle{display:contents}
+.resource-row.traffic-cycle-card{grid-template-columns:minmax(42px,max-content) minmax(0,1fr) minmax(34px,max-content);min-height:44px;border-radius:7px}
+.traffic-cycle-card-label,.traffic-cycle-card .resource-number{white-space:nowrap}
+.traffic-cycle-card .resource-number{grid-column:3;font-size:11px}
+.traffic-cycle-card strong.resource-number{color:var(--text);font-size:13px;font-weight:650}
+a.traffic-cycle-card:is(:hover,:focus-visible){background:var(--raised)}
+.node-grid[data-layout="compact"] .node-card:not(.node-expanded) .cycle-resources{padding:0}
+@supports(grid-template-columns:subgrid){
+ .cycle-resources{grid-template-columns:minmax(42px,max-content) minmax(0,1fr) minmax(34px,max-content);column-gap:9px}
+ .cycle-resources .resource-row{grid-column:1/-1;grid-template-columns:subgrid}
+}
 @media(max-width:620px){
+ .traffic-cycle{padding-inline:8px}
  .traffic-summary-row{grid-template-columns:auto 1fr auto;grid-template-areas:"date sum status" "rx tx tx";gap:10px 8px}
  .traffic-summary-date{grid-area:date}.traffic-summary-status{grid-area:status}
  .traffic-summary-value.sum{grid-area:sum}.traffic-summary-value.rx{grid-area:rx}.traffic-summary-value.tx{grid-area:tx}
@@ -532,7 +549,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 }
 .node-compact-toggle[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
 .node-grid[data-layout="compact"] .node-compact-toggle:hover{background:var(--raised)}
-.node-grid[data-layout="compact"] .node-card:not(.node-expanded) :is(.metric-cell:not(.node-loss),.resource-list,.card-alert-reasons,.card-foot){display:none}
+.node-grid[data-layout="compact"] .node-card:not(.node-expanded) :is(.metric-cell:not(.node-loss),.resource-list:not(.cycle-resources),.resource-list>.resource-row,.card-alert-reasons,.card-foot){display:none}
 .node-grid[data-layout="compact"] :is(.resource-list,.card-alert-reasons,.card-foot){grid-column:1/-1;padding:7px 0}
 .node-grid[data-layout="compact"] :is(.card-foot .text-button,.offline .card-foot){display:none}
 @media(max-width:620px){
@@ -633,15 +650,37 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
     }
     return points;
   }
+  const dailyBytes = (index, offset) => ({
+    rx_bytes:([840,510,620][index] + (offset*79)%640)*mib,
+    tx_bytes:([470,174,340][index] + (offset*41)%210)*mib,
+  });
+  const localMonth = new Date(now + 8 * 60 * minute);
+  const resetDay = new Date(Date.UTC(localMonth.getUTCFullYear(), localMonth.getUTCMonth() + 1, 1)).toISOString().slice(0,10);
+  const plans = {
+    'demo-sin': {state:'complete',direction:'both',quota:80},
+    'demo-lax': {state:'partial',direction:'tx',quota:20},
+  };
+  const cycles = new Map(nodes.map((node, index) => {
+    const plan = plans[node.node_id];
+    if (!plan) return [node.node_id,{state:'unconfigured'}];
+    let used = 0;
+    for (let offset = 0; offset < localMonth.getUTCDate(); offset++) {
+      const {rx_bytes, tx_bytes} = dailyBytes(index, offset);
+      used += tx_bytes + (plan.direction === 'both' ? rx_bytes : 0);
+    }
+    return [node.node_id,{
+      state:plan.state, used_bytes:used, remaining_bytes:plan.state === 'complete' ? Math.max(0, plan.quota * 1e9 - used) : null,
+      settings:{direction:plan.direction,quota:{value:String(plan.quota),unit:'GB'}}, reset_at:resetDay+' 00:00',
+    }];
+  }));
   const traffic = (node, count) => {
     const index = nodes.indexOf(node);
     const days = Array.from({length:count}, (_, i) => {
       const offset = count - 1 - i, partial = !offset && index === 2;
       return {date:chinaDate(offset),state:offset?'complete':partial?'partial':'collecting',
-        reasons:partial?['gap']:[],rx_bytes:([840,510,620][index] + (offset*79)%640)*mib,
-        tx_bytes:([470,174,340][index] + (offset*41)%210)*mib};
+        reasons:partial?['gap']:[],...dailyBytes(index, offset)};
     });
-    return {node_id:node.node_id,status:'ready',interface:'eth0',updated_at:node.last_seen_at,days};
+    return {node_id:node.node_id,status:'ready',interface:'eth0',updated_at:node.last_seen_at,days,cycle:cycles.get(node.node_id)};
   };
   const json = (data, status = 200) => new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json'}});
   window.fetch = async (input, options = {}) => {
@@ -769,11 +808,13 @@ function demoReadOnly(context, title) {
     if (reports.size > 128) reports.delete(reports.keys().next().value);
   };
   const today = report => report?.days?.find(day => day.date === chinaDate());
+  const detailURL = (node, targetID) => '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&section=traffic' +
+    ((node.known_targets || node.targets?.map(item => item.target_id) || []).includes(targetID) ? '&target=' + encodeURIComponent(targetID) : '');
   const card = (node, targetID) => {
     const link = make('a', 'node-traffic');
     link.dataset.node = node.node_id;
     link.dataset.overviewNodeLink = 'traffic:' + node.node_id;
-    link.href = '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&section=traffic' + ((node.known_targets || node.targets?.map(item => item.target_id) || []).includes(targetID) ? '&target=' + encodeURIComponent(targetID) : '');
+    link.href = detailURL(node, targetID);
     link.setAttribute('aria-label', '查看 ' + (node.display_name || node.node_id) + ' 每日流量');
     paintCard(link, reports.get('today:' + node.node_id), false);
     return link;
@@ -789,8 +830,67 @@ function demoReadOnly(context, title) {
     link.replaceChildren(title, make('small', 'traffic-card-breakdown'+(known ? ' traffic-card-directions' : ''), description));
     if (footer) link.append(make('small', 'traffic-card-note', footer));
   }
+  const quotaScales = {GB: 1e9, TB: 1e12, GiB: 2 ** 30, TiB: 2 ** 40};
+  const cycleDirections = {rx:'只计入站',tx:'只计出站',both:'入站＋出站'};
+  function overviewCycleBytes(value, unit, lowerBound) {
+    const decimal = unit === 'GB' || unit === 'TB';
+    const base = decimal ? 1000 : 1024;
+    const units = decimal ? ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'] : ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+    let scale = 0;
+    while (value >= base && scale < units.length - 1) { value /= base; scale++; }
+    if (lowerBound) value = Math.floor(value * 100) / 100;
+    return value.toLocaleString('zh-CN', {maximumFractionDigits:2}) + ' ' + units[scale];
+  }
+  const cycleUsed = report => overviewCycleBytes(report.used_bytes,report.settings.quota.unit,report.state === 'partial');
+  function cycleCard(node, targetID) {
+    const host = make('div', 'node-cycle');
+    host.dataset.node = node.node_id;
+    host.dataset.nodeName = node.display_name;
+    host.dataset.detailURL = detailURL(node,targetID);
+    paintCycleCard(host,reports.get('today:' + node.node_id)?.cycle);
+    return host;
+  }
+  function paintCycleCard(host, report, failed = false) {
+    const row = make(report ? 'a' : 'div', 'resource-row traffic-cycle-card');
+    row.append(make('span', 'traffic-cycle-card-label', '本期流量'));
+    let amount = failed ? '读取失败' : '正在读取…';
+    if (report) {
+      row.href = host.dataset.detailURL;
+      row.dataset.overviewNodeLink = 'cycle:' + host.dataset.node;
+      amount = '未设套餐';
+      if (report.settings) {
+        const quota = report.settings.quota;
+        amount = (report.state === 'partial' ? '至少 ' : '') + cycleUsed(report);
+        const track = make('span','bar-track'), fill = make('span','bar-fill');
+        track.setAttribute('aria-hidden','true');
+        fill.style.width = Math.min(100, report.used_bytes / (Number(quota.value) * quotaScales[quota.unit]) * 100) + '%';
+        track.append(fill);
+        row.append(track);
+      }
+      row.setAttribute('aria-label',host.dataset.nodeName + ' 本期流量，' + amount);
+    }
+    row.append(make(report?.settings ? 'strong' : 'span','resource-number',amount));
+    host.replaceChildren(row);
+  }
+  function cycleDetail(report) {
+    const section = make('section','traffic-cycle'), readout = make('div','traffic-cycle-readout');
+    section.setAttribute('aria-label','本期流量');
+    section.append(readout);
+    if (!report?.settings) {
+      readout.append(make('strong','','本期流量'),make('p','',report ? '此示例节点未设置套餐。' : '正在读取…'));
+      return section;
+    }
+    const {quota,direction} = report.settings, partial = report.state === 'partial';
+    const amount = make('div','traffic-cycle-amount');
+    amount.append(make('span','',partial ? '本期至少已计入' : '本期已用'),make('strong','',cycleUsed(report)));
+    const balance = partial ? '本期有采样缺口' : '估算剩余 ' + overviewCycleBytes(report.remaining_bytes,quota.unit);
+    readout.append(amount,make('p','','下次重置 ' + report.reset_at + '（北京时间 UTC+8）'),
+      make('p','',cycleDirections[direction] + ' · 月额度 ' + quota.value + ' ' + quota.unit + ' · ' + balance));
+    return section;
+  }
   async function loadOverview(content, context) {
     const links = content.querySelectorAll('.node-traffic');
+    const cycles = content.querySelectorAll('.node-cycle');
     if (!links.length) return false;
     try {
       const data = await context.request('/api/ui/v1/traffic?days=1');
@@ -801,11 +901,13 @@ function demoReadOnly(context, title) {
         if (report) remember('today:' + link.dataset.node, report);
         paintCard(link, report || {status:'upgrade_required'}, false);
       });
+      cycles.forEach(host => paintCycleCard(host,byNode.get(host.dataset.node)?.cycle));
       return false;
     } catch (error) {
       if (!context.current()) return false;
       if (error.status === 401 || error.status === 403) throw error;
       links.forEach(link => paintCard(link, reports.get('today:' + link.dataset.node), true));
+      cycles.forEach(host => paintCycleCard(host,reports.get('today:' + host.dataset.node)?.cycle,true));
       return true;
     }
   }
@@ -874,7 +976,7 @@ function demoReadOnly(context, title) {
       if (count === days) link.setAttribute('aria-current', 'true');
       ranges.append(link);
     });
-    header.append(title, ranges); host.replaceChildren(header);
+    header.append(title, ranges); host.replaceChildren(header,cycleDetail(report?.cycle));
     const current = today(report);
     const comparison = make('div', 'traffic-comparison');
     const now = Date.now();
@@ -936,7 +1038,7 @@ function demoReadOnly(context, title) {
     paintDetail(host, reports.get(nodeID + ':' + days), nodeID, days, context, options, false);
     return {host, load:() => loadDetail(host, nodeID, days, context, options)};
   }
-  window.TinyProbeTraffic = {card, loadOverview, detail};
+  window.TinyProbeTraffic = {card, cycleCard, loadOverview, detail};
 })();
 
   </script>
@@ -1125,8 +1227,9 @@ function renderNodeCard(node, targetID, activeEvents=[]) {
   loss.querySelector('.metric-label').append(el('span','node-loss-window',' · 5 分钟'));
   grid.append(metricCell('P95 · 5 分钟',formatMetric(target?.p95_ms,'ms')),metricCell('Jitter',formatMetric(target?.jitter_ms,'ms')),loss,metricCell('CPU',formatMetric(node.system?.cpu_percent,'%')));
   card.append(grid);
-  const resources = el('div','resource-list');
+  const resources = el('div','resource-list cycle-resources');
   resources.append(resource('内存',node.system?.memory_used_bytes,node.system?.memory_total_bytes),resource('磁盘',node.system?.disk_used_bytes,node.system?.disk_total_bytes));
+  if(window.TinyProbeTraffic)resources.append(window.TinyProbeTraffic.cycleCard(node,targetID));
   card.append(resources);
   if(window.TinyProbeTraffic)card.append(window.TinyProbeTraffic.card(node,targetID));
 
@@ -1327,7 +1430,7 @@ function renderCompareChart(wrap,comparison,metric){
 // 按下到松手期间仍然轮询，暂缓重绘手指正在操作的控件。
 let heldOverviewPointer = null;
 app.addEventListener('pointerdown', event => {
-  if (event.button === 0 && event.target.closest('.overview-selection,.overview-density,.node-compact-toggle,.node-compact-link,.node-traffic,.card-foot,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
+  if (event.button === 0 && event.target.closest('.overview-selection,.overview-density,.node-compact-toggle,.node-compact-link,.node-traffic,.traffic-cycle-card,.card-foot,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
 });
 function releaseOverviewPointer(event) {
   if (heldOverviewPointer === event.pointerId) heldOverviewPointer = null;
