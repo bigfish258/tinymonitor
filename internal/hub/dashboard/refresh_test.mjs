@@ -56,8 +56,10 @@ let comparisonFixture;
 const fixture = url => url==='/api/admin/v1/nodes'?{nodes:registrations,static_count:3,max_active:8,install_command:'trusted-install-command',rejoin_command:'trusted-rejoin-command'}:url.includes('/compare?') ? {series: overviewNodes.map(n=>{const target=new URLSearchParams(url.split('?')[1]).get('target');return {node_id:n.node_id,target_id:target,online:n.online,target_available:(n.known_targets||n.targets?.map(t=>t.target_id)||[]).includes(target),points:[]};})} : url.includes('/alerts?') ? {events: recentEvents, generated_at} : url.includes('/nodes/') ? {node, history: [], route: node.targets===null?{visibility:'visible',hops:[{number:1,address:'1.1.1.1'}]}:null, generated_at, primary_target_id: new URLSearchParams(url.split('?')[1]).get('target')||'cq', resolution_seconds: 60} : {nodes: overviewNodes, active_alert_events:activeEvents, generated_at};
 let hold = false, holdDetails = false, holdCompare = false, holdAlerts = false, respectAbort = false, failDetails = false, failCompare = false, failAlerts = false, compareStatus = 0, pending = [];
 const timers = new Map(); let timerID = 0;
+let overviewViewport;
 const sandbox = {document, Event, URLSearchParams, AbortController, AbortSignal, location: {hash: '#/'},
-  window: {devicePixelRatio: 1, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }},
+  window: {devicePixelRatio: 1, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; },
+    matchMedia(query) {assert.equal(query,'(max-width: 900px)');return overviewViewport;}},
   getComputedStyle: () => ({getPropertyValue: token => {
     assert.match(token,/^--(?:muted|line-soft|warn-bg|warn-line|series-[1-5])$/);
     return '#254cda';
@@ -93,6 +95,7 @@ const sandbox = {document, Event, URLSearchParams, AbortController, AbortSignal,
   }
 };
 const loadApp=()=>{
+  overviewViewport=Object.assign(new EventTarget(),{matches:false});
   document.documentElement.dataset.theme=siteAppearance.theme;
   const target=vm.createContext({...sandbox});
   vm.runInContext(themeSource,target);
@@ -120,6 +123,43 @@ await release(); await refresh;
 assert.equal(replacements, 3, 'poll commits once, without loading screen');
 assert.ok(!app.textContent.includes('正在读取'));
 assert.equal(focusCalls, priorFocus);
+
+const densityChoice = value => app.querySelectorAll('.overview-density-choice').find(button=>button.dataset.overviewDensity===value);
+const cardGrid = () => app.querySelector('.node-grid');
+const disclosure = () => app.querySelector('.node-compact-toggle');
+const resizeOverview = narrow => {
+  overviewViewport.matches = narrow;
+  overviewViewport.dispatchEvent(new Event('change'));
+};
+assert.equal(densityChoice('auto').getAttribute('aria-pressed'),'true');
+assert.equal(cardGrid().dataset.layout,'standard');
+const beforeResize = cardGrid();
+resizeOverview(true);
+assert.equal(cardGrid(),beforeResize,'automatic resize leaves card and link DOM in place');
+assert.equal(cardGrid().dataset.layout,'compact');
+
+hold = false; holdCompare = true;
+const densityRefresh = poll();
+await flush(); // New summary can render while its comparison request is still pending.
+const beforeLayoutClick = requests.length;
+densityChoice('compact').listeners.click();
+resizeOverview(false);
+disclosure().listeners.click();
+disclosure().focus();
+assert.equal(requests.length,beforeLayoutClick,'density and disclosure never trigger a request');
+await release(); await densityRefresh;
+assert.notEqual(cardGrid(),beforeResize,'periodic response still commits');
+assert.equal(densityChoice('compact').getAttribute('aria-pressed'),'true','in-flight poll preserves choice');
+assert.equal(cardGrid().dataset.layout,'compact','manual compact wins on wide screens');
+assert.equal(disclosure().getAttribute('aria-expanded'),'true','in-flight poll preserves disclosure');
+assert.equal(document.activeElement,disclosure(),'poll restores focus to the same node disclosure');
+assert.equal(app.querySelector('.node-compact-link').href,'#/nodes/one?range=24h&target=cq','compact detail carries the same target');
+disclosure().listeners.click();
+assert.equal(disclosure().getAttribute('aria-expanded'),'false');
+densityChoice('auto').listeners.click();
+assert.equal(cardGrid().dataset.layout,'standard');
+document.activeElement=null;
+hold = true; holdCompare = false;
 
 const stable = app.children[0]; failCompare = true;
 const failed = poll(); await release(); await failed;
@@ -395,6 +435,15 @@ trafficReport.days[0]=day;
 sandbox.location.hash='#/nodes/one?range=1h&target=cq';
 let trafficDetail=trafficUI.detail('one',7,trafficContext);await trafficDetail.load();
 assert.ok(trafficDetail.host.querySelectorAll('a').some(link=>link.href.includes('traffic=30')&&link.href.includes('range=1h')&&link.href.includes('target=cq')),'traffic range is independent of quality range');
+for (const [height,preserve,expected] of [[162.4,false,'171px'],[65,false,'73px'],[162.4,true,null]]) {
+  ids['.topbar']={getBoundingClientRect:()=>({height})};
+  const anchored=trafficUI.detail('one',7,{...trafficContext,preserve},{focus:true});
+  let landing=null;
+  anchored.host.scrollIntoView=({block})=>{landing=[block,anchored.host.style.scrollMarginTop];};
+  await anchored.load();
+  assert.deepEqual(landing,expected===null?null:['start',expected],'traffic landing uses the current topbar height and skips polling');
+}
+delete ids['.topbar'];
 trafficDetail.host.querySelector('.traffic-day').listeners.focus();
 assert.ok(trafficDetail.host.querySelector('.traffic-inspection').textContent.includes('300 字节'),'keyboard focus exposes exact byte count');
 const tableDetails=trafficDetail.host.querySelector('details');tableDetails.open=true;tableDetails.listeners.toggle();
@@ -591,3 +640,4 @@ console.log('PASS: polling/navigation regression; same-target overview, progress
 console.log('PASS: reader theme, refresh, no network writes, draft, save and dark defaults');
 console.log('PASS: opt-in 24-hour comparison, identity filters, same-minute labels, stale responses and reload');
 console.log('PASS: shared target inventory, two-way selection, focused picker during polling, and distinct target series');
+console.log('PASS: overview density resize, manual choice, disclosure and focus across polling');

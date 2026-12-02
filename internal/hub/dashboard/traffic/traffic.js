@@ -40,6 +40,7 @@
   const card = (node, targetID) => {
     const link = make('a', 'node-traffic');
     link.dataset.node = node.node_id;
+    link.dataset.overviewNodeLink = 'traffic:' + node.node_id;
     link.href = '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&section=traffic' + ((node.known_targets || node.targets?.map(item => item.target_id) || []).includes(targetID) ? '&target=' + encodeURIComponent(targetID) : '');
     link.setAttribute('aria-label', '查看 ' + (node.display_name || node.node_id) + ' 每日流量');
     paintCard(link, reports.get('today:' + node.node_id), false);
@@ -47,13 +48,13 @@
   };
   function paintCard(link, report, failed) {
     const day = today(report), title = make('span', 'traffic-card-title');
-    const partial = day?.state === 'partial';
+    const partial = day?.state === 'partial', known = valid(day);
     const label = make('span', 'traffic-card-label', '今天流量 ↗');
     if (partial) label.append(make('span', 'traffic-badge', '部分数据'));
-    title.append(label, make('strong', '', (partial && valid(day) ? '已计入 ' : '') + bytes(total(day))));
-    const description = valid(day) ? '↓ 入站 ' + bytes(day.rx_bytes) + '　 ↑ 出站 ' + bytes(day.tx_bytes) : !report ? '正在读取今天流量…' : reportLabel(report) || (day ? dayLabel(day) : '今天暂无有效采样');
-    const footer = failed ? '更新失败 · ' + (valid(day) ? '保留截至 ' + when(report.updated_at) + ' 的数据' : '下次自动重试') : valid(day) ? reportLabel(report) || (dayLabel(day) === '接入后统计' ? '接入后统计' : '') : '';
-    link.replaceChildren(title, make('small', 'traffic-card-breakdown', description));
+    title.append(label, make('strong', '', (partial && known ? '已计入 ' : '') + bytes(total(day))));
+    const description = known ? '↓ 入站 ' + bytes(day.rx_bytes) + '　 ↑ 出站 ' + bytes(day.tx_bytes) : !report ? '正在读取今天流量…' : reportLabel(report) || (day ? dayLabel(day) : '今天暂无有效采样');
+    const footer = failed ? '更新失败 · ' + (known ? '保留截至 ' + when(report.updated_at) + ' 的数据' : '下次自动重试') : known ? reportLabel(report) || (dayLabel(day) === '接入后统计' ? '接入后统计' : '') : '';
+    link.replaceChildren(title, make('small', 'traffic-card-breakdown'+(known ? ' traffic-card-directions' : ''), description));
     if (footer) link.append(make('small', 'traffic-card-note', footer));
   }
   async function loadOverview(content, context) {
@@ -187,7 +188,11 @@
       const report = await context.request('/api/ui/v1/nodes/' + encodeURIComponent(nodeID) + '/traffic?days=' + days);
       if (!context.current()) return;
       remember(key, report); paintDetail(host, report, nodeID, days, context, options, false);
-      if (options.focus && !context.preserve) host.scrollIntoView?.({block:'start'});
+      if (options.focus && !context.preserve) {
+        const topbarHeight = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
+        host.style.scrollMarginTop = (Math.ceil(topbarHeight) + 8) + 'px';
+        host.scrollIntoView?.({block:'start'});
+      }
     } catch (error) {
       if (!context.current()) return;
       if (error.status === 401 || error.status === 403) throw error;

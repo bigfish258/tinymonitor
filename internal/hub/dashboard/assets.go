@@ -90,6 +90,10 @@ const overviewTargetKey='tinyprobe.overview.target';
 let overviewTarget='chongqing-unicom',overviewTargetNotice='';
 try{overviewTarget=localStorage.getItem(overviewTargetKey)||overviewTarget;}catch{}
 if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(overviewTarget)){overviewTarget='chongqing-unicom';overviewTargetNotice='此前保存的目标无效，已恢复默认目标。';}
+const overviewDensityLabels = {auto:'自动',standard:'标准',compact:'紧凑'};
+const overviewNarrow = window.matchMedia('(max-width: 900px)');
+let overviewDensity = 'auto';
+const expandedOverviewNodes = new Set();
 let chartCleanups = [];
 const chartObservers = new WeakMap();
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
@@ -141,16 +145,102 @@ function resource(label, used, total) {
   const row = el('div','resource-row'); const value = percent(used,total); const track = el('span','bar-track'); const fill = el('span','bar-fill'); fill.style.width = value + '%'; track.append(fill);
   row.append(el('span','',label),track,el('span','resource-number',total ? value.toFixed(0)+'%' : '—')); return row;
 }
+function updateOverviewDensity(content) {
+  const grid = content.querySelector('.node-grid');
+  if (!grid) return;
+  const layout = overviewDensity==='auto' ? (overviewNarrow.matches?'compact':'standard') : overviewDensity;
+  grid.dataset.layout = layout;
+  content.querySelector('.overview-density-current').textContent = '当前'+overviewDensityLabels[layout];
+  for (const button of content.querySelectorAll('.overview-density-choice')) {
+    button.setAttribute('aria-pressed',String(button.dataset.overviewDensity===overviewDensity));
+  }
+}
+overviewNarrow.addEventListener('change',()=>updateOverviewDensity(app));
+function overviewDensityControls() {
+  const toolbar = el('div','overview-density');
+  const group = el('div','overview-density-options');
+  group.setAttribute('role','group');
+  group.setAttribute('aria-label','节点显示密度');
+  for (const [value,label] of Object.entries(overviewDensityLabels)) {
+    const button = el('button','overview-density-choice',label);
+    button.type = 'button';
+    button.dataset.overviewDensity = value;
+    button.addEventListener('click',()=>{overviewDensity=value;updateOverviewDensity(app);});
+    group.append(button);
+  }
+  const current = el('span','overview-density-current');
+  current.setAttribute('aria-live','polite');
+  toolbar.append(group,current);
+  return toolbar;
+}
+function updateOverviewDisclosure(card,button) {
+  const expanded = expandedOverviewNodes.has(button.dataset.overviewDisclosure);
+  const label = expanded ? '收起' : '展开';
+  card.classList.toggle('node-expanded',expanded);
+  button.setAttribute('aria-expanded',String(expanded));
+  button.setAttribute('aria-label',label+' '+button.dataset.nodeName);
+  button.textContent = label;
+}
 function renderNodeCard(node, targetID, activeEvents=[]) {
-  const target = node.targets?.find(t=>t.target_id===targetID),available=nodeTargets(node).includes(targetID); const state = statusInfo(node); const card = el('article','node-card '+state.className);
-  const head = el('div','card-head'); const title = el('div','node-title-wrap'); const line = el('div','node-title'); line.append(el('span','status-dot '+state.className),el('h2','node-name',node.display_name || node.node_id)); title.append(line,el('p','node-meta',[node.region_label,node.node_id].filter(Boolean).join(' · '))); head.append(title,el('span','state-label '+state.className,state.label)); card.append(head);
-  const hero = el('div','hero-metric'); const heroValue = el('div'); heroValue.append(el('span','metric-label','当前延迟'),el('div','metric-big',target?.current_rtt_ms == null ? '—' : Number(target.current_rtt_ms).toFixed(1))); if (target?.current_rtt_ms != null) heroValue.querySelector('.metric-big').append(el('span','','ms'));
-  const quality = el('div','quality-note'); quality.append(el('span','','目标 ' + routeTargetLabel(targetID)),document.createElement('br'),el('strong','',!available?'未接入':target?'5 分钟质量窗口':'暂无近期采样')); hero.append(heroValue,quality); card.append(hero);
-  const grid = el('div','metric-grid'); grid.append(metricCell('P95 · 5 分钟',formatMetric(target?.p95_ms,'ms')),metricCell('Jitter',formatMetric(target?.jitter_ms,'ms')),metricCell('ICMP 未响应 · 5 分钟',formatMetric(target?.loss_percent,'%')),metricCell('CPU',formatMetric(node.system?.cpu_percent,'%'))); card.append(grid);
-  const resources = el('div','resource-list'); resources.append(resource('内存',node.system?.memory_used_bytes,node.system?.memory_total_bytes),resource('磁盘',node.system?.disk_used_bytes,node.system?.disk_total_bytes)); card.append(resources);
+  const target = node.targets?.find(t=>t.target_id===targetID),available=nodeTargets(node).includes(targetID);
+  const state = statusInfo(node), name = node.display_name || node.node_id;
+  const card = el('article','node-card '+state.className);
+  const detailURL = '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&target='+encodeURIComponent(targetID);
+  const lastReport = '最后上报 '+localTime(node.last_seen_at)+(node.online?'':' · 数据已过期');
+  const head = el('div','card-head'), title = el('div','node-title-wrap'), line = el('div','node-title');
+  const heading = el('h2','node-name');
+  heading.append(el('span',available?'node-standard-name':'',name));
+  if (available) {
+    const link = el('a','node-compact-link',name);
+    link.href = detailURL;
+    link.dataset.overviewNodeLink = 'name:'+node.node_id;
+    heading.append(link);
+  }
+  line.append(el('span','status-dot '+state.className),heading);
+  title.append(line,el('p','node-meta',[node.region_label,node.node_id].filter(Boolean).join(' · ')));
+  head.append(title,el('span','state-label '+state.className,state.label));
+  if (!node.online) head.append(el('span','node-compact-report',lastReport));
+  card.append(head);
+
+  const hero = el('div','hero-metric'), heroValue = el('div');
+  heroValue.append(el('span','metric-label',node.online?'当前延迟':'上次延迟'),el('div','metric-big',target?.current_rtt_ms == null ? '—' : Number(target.current_rtt_ms).toFixed(1)));
+  if (target?.current_rtt_ms != null) heroValue.querySelector('.metric-big').append(el('span','','ms'));
+  const quality = el('div','quality-note'+(available&&target?'':' missing'));
+  quality.append(el('span','','目标 ' + routeTargetLabel(targetID)),document.createElement('br'),el('strong','',!available?'未接入':target?'5 分钟质量窗口':'暂无近期采样'));
+  hero.append(heroValue,quality);
+  card.append(hero);
+
+  const grid = el('div','metric-grid');
+  const loss = metricCell('ICMP 未响应',formatMetric(target?.loss_percent,'%'));
+  loss.className += ' node-loss';
+  loss.title = 'ICMP 未响应 · 5 分钟';
+  loss.querySelector('.metric-label').append(el('span','node-loss-window',' · 5 分钟'));
+  grid.append(metricCell('P95 · 5 分钟',formatMetric(target?.p95_ms,'ms')),metricCell('Jitter',formatMetric(target?.jitter_ms,'ms')),loss,metricCell('CPU',formatMetric(node.system?.cpu_percent,'%')));
+  card.append(grid);
+  const resources = el('div','resource-list');
+  resources.append(resource('内存',node.system?.memory_used_bytes,node.system?.memory_total_bytes),resource('磁盘',node.system?.disk_used_bytes,node.system?.disk_total_bytes));
+  card.append(resources);
   if(window.TinyProbeTraffic)card.append(window.TinyProbeTraffic.card(node,targetID));
+
+  const toggle = el('button','node-compact-toggle');
+  toggle.type = 'button';
+  toggle.dataset.overviewDisclosure = node.node_id;
+  toggle.dataset.nodeName = name;
+  toggle.addEventListener('click',()=>{
+    if (!expandedOverviewNodes.delete(node.node_id)) expandedOverviewNodes.add(node.node_id);
+    updateOverviewDisclosure(card,toggle);
+  });
+  card.append(toggle);
   if(node.active_alerts>0){const reasons=el('div','card-alert-reasons');activeEvents.filter(e=>e.node_id===node.node_id&&e.state==='active').slice(0,2).forEach(event=>{const link=el('a','text-button',(alertMeta[event.rule_type]?.label||event.rule_type)+' · '+(event.target_id?routeTargetLabel(event.target_id):'节点资源／状态')+' · 触发值 '+formatMetric(event.trigger_value,alertMeta[event.rule_type]?.unit));link.href='#/nodes/'+encodeURIComponent(node.node_id)+'?range='+alertRange(event)+'&alert='+event.id;reasons.append(link);});const all=el('a','text-button','查看 '+node.active_alerts+' 条活动告警 →');all.href='#/alerts?state=active&range=30d&node='+encodeURIComponent(node.node_id);reasons.append(all);card.append(reasons);}
-  const foot = el('footer','card-foot'); foot.append(el('span','last-seen',(node.online ? '最后上报 ' : '数据已过期 · ') + localTime(node.last_seen_at))); const detail = el(available?'a':'span','text-button',available?'节点详情 →':'此目标未接入');if(available)detail.href = '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&target='+encodeURIComponent(targetID); foot.append(detail); card.append(foot); return card;
+  const foot = el('footer','card-foot');
+  const detail = el(available?'a':'span','text-button',available?'节点详情 →':'此目标未接入');
+  if (available) {
+    detail.href = detailURL;
+    detail.dataset.overviewNodeLink = 'detail:'+node.node_id;
+  }
+  foot.append(el('span','last-seen',lastReport),detail);
+  card.append(foot);
+  return card;
 }
 function sectionHead(title, meta) { const head = el('div','section-head'); head.append(el('h2','section-title',title),el('span','section-meta',meta)); return head; }
 function chartPanel(title, meta, className='') { const panel = el('section','panel '+className); panel.append(sectionHead(title,meta)); const wrap=el('div','chart-wrap'); const canvas=el('canvas','chart'); canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',title+'图'); wrap.append(canvas,el('div','chart-caption','空白区间表示未收到采样，不补零')); panel.append(wrap); return {panel,canvas}; }
@@ -329,7 +419,7 @@ function renderCompareChart(wrap,comparison,metric){
 // 按下到松手期间仍然轮询，暂缓重绘手指正在操作的控件。
 let heldOverviewPointer = null;
 app.addEventListener('pointerdown', event => {
-  if (event.button === 0 && event.target.closest('.overview-selection,.node-traffic,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
+  if (event.button === 0 && event.target.closest('.overview-selection,.overview-density,.node-compact-toggle,.node-compact-link,.node-traffic,.card-foot,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
 });
 function releaseOverviewPointer(event) {
   if (heldOverviewPointer === event.pointerId) heldOverviewPointer = null;
@@ -359,7 +449,12 @@ async function renderOverview(context) {
   if(!context.current())return;
   const summary={...allSummary,nodes:allSummary.nodes.filter(node=>!node.revoked)};
   const visibleNodeIDs=new Set(summary.nodes.map(node=>node.node_id));
-  const online=summary.nodes.filter(node=>node.online).length; const pill=el('div','summary-pill',online+' / '+summary.nodes.length+' 节点在线'); const content=el('div'); content.append(pageHead('FLEET OVERVIEW','节点总览','公共目标线路质量与资源状态；离线数据保留显示，但明确标为过期。',pill));
+  const online = summary.nodes.filter(node=>node.online).length;
+  const headingControls = el('div','overview-heading-controls');
+  headingControls.append(el('div','summary-pill',online+' / '+summary.nodes.length+' 节点在线'));
+  if (summary.nodes.length) headingControls.append(overviewDensityControls());
+  const content=el('div','overview-page');
+  content.append(pageHead('FLEET OVERVIEW','节点总览','公共目标线路质量与资源状态；离线数据保留显示，但明确标为过期。',headingControls));
   if(!summary.nodes.length){
     if(holdOverviewCommit(context))return;
     content.append(el('section','page-state',allSummary.nodes.length?'暂无在用节点，请到节点接入添加新节点。':'尚无 Agent 上报'));context.commit(content);freshness.replaceChildren(el('span','sync-dot'),'更新于 '+new Date(summary.generated_at).toLocaleTimeString());
@@ -395,6 +490,8 @@ async function renderOverview(context) {
   compare.dataset.view=compareView;content.append(compare);
   const recent=el('section','recent-alerts');const recentHead=sectionHead('最近告警','最近 24 小时 · 最多 5 条');const allAlerts=el('a','text-button','查看全部 →');allAlerts.href='#/alerts?state=all&range=24h';recentHead.append(allAlerts);recent.append(recentHead);const alertList=el('div','alert-list compact');alertList.append(el('div','alert-empty','正在读取最近告警…'));recent.append(alertList);recent.setAttribute('aria-busy','true');content.append(recent);
   const commitOverview=()=>{
+    updateOverviewDensity(content);
+    for (const card of grid.querySelectorAll('.node-card')) updateOverviewDisclosure(card,card.querySelector('.node-compact-toggle'));
     context.commit(content);overviewTarget=targetID||'chongqing-unicom';overviewTargetNotice=targetNotice;saveOverviewTarget();
   };
   const committedEarly=!preserve&&!holdOverviewCommit(context);
@@ -477,13 +574,53 @@ function rememberReference(node,target){document.querySelector('#routes-link').h
 const chongqingReferences=[['chongqing-unicom','221.5.203.98','原参考目标'],['chongqing-unicom-alt','221.7.92.98','另一地址组'],['chongqing-unicom-v5','113.207.71.132','V5 公开机房测试点']];
 function routeTargetLabel(id){const reference=chongqingReferences.find(item=>item[0]===id);if(reference)return '重庆联通 · '+reference[1]+' · '+reference[2];const [city,carrier]=id.split('-');const cityName=routeCities.find(item=>item[0]===city)?.[1],carrierName=routeCarriers.find(item=>item[0]===carrier)?.[1];return cityName&&carrierName?cityName+carrierName+' · '+id:id;}
 function renderReferenceComparison(node,known,targetID){
-  const panel=el('section','panel reference-comparison');panel.append(sectionHead('重庆联通 · 三点对照','分别观测，不合成一个地区延迟'));
+  const panel=el('section','panel reference-comparison');
+  panel.append(sectionHead('重庆联通 · 三点对照','分别观测，不合成一个地区延迟'));
   const scroll=el('div','table-scroll'),table=el('table','hop-table'),head=el('tr');
-  ['公共目标','当前 RTT','P95 · 5 分钟','ICMP 未响应 · 5 分钟','采样时间'].forEach(label=>{const th=el('th','',label);th.setAttribute('scope','col');head.append(th);});const thead=el('thead');thead.append(head);table.append(thead);
-  const body=el('tbody');chongqingReferences.forEach(([id,address,label])=>{
-    const row=el('tr'),sample=node.targets?.find(t=>t.target_id===id),target=el('td'),link=el('a','text-button',address+' · '+label);link.href=routeURL(node.node_id,id);if(id===targetID)link.setAttribute('aria-current','true');target.append(link);row.append(target);
-    [formatMetric(sample?.current_rtt_ms,'ms'),formatMetric(sample?.p95_ms,'ms'),formatMetric(sample?.loss_percent,'%'),sample?localTime(sample.observed_at):known.includes(id)?'暂无近期采样':'未接入'].forEach(value=>row.append(el('td','',value)));body.append(row);
-  });table.append(body);scroll.append(table);panel.append(scroll,el('p','route-meta',node.online?'注册归属与公开测试点仅作参考；不保证独立路径，不代表家庭宽带。点击目标查看各自历史。':'节点离线，近期采样可能已过期；点击目标查看各自历史。'));return panel;
+  // 窄屏下重排行内单元格，保留表头与单元格的关联。
+  table.setAttribute('role','table');
+  table.setAttribute('aria-label','重庆联通三点对照');
+  const thead=el('thead'),body=el('tbody');
+  thead.setAttribute('role','rowgroup');
+  body.setAttribute('role','rowgroup');
+  head.setAttribute('role','row');
+  for (const label of ['公共目标','当前 RTT','P95 · 5 分钟','ICMP 未响应 · 5 分钟','采样时间']) {
+    const th=el('th','',label);
+    th.setAttribute('role','columnheader');
+    th.setAttribute('scope','col');
+    head.append(th);
+  }
+  thead.append(head);
+  table.append(el('caption','reference-window','P95、ICMP 未响应率取近 5 分钟'),thead,body);
+  const reading=(className,label,value)=>{
+    const cell=el('td',className);
+    cell.setAttribute('role','cell');
+    if(label) {
+      const hint=el('span','reference-mobile-label',label);
+      hint.setAttribute('aria-hidden','true');
+      cell.append(hint);
+    }
+    cell.append(el('span','reference-reading',value));
+    return cell;
+  };
+  for (const [id,address,label] of chongqingReferences) {
+    const row=el('tr'),sample=node.targets?.find(t=>t.target_id===id);
+    row.setAttribute('role','row');
+    const target=el('td','reference-target'),link=el('a','text-button',address+' · '+label);
+    target.setAttribute('role','cell');
+    link.href=routeURL(node.node_id,id);
+    if(id===targetID)link.setAttribute('aria-current','true');
+    target.append(link);
+    row.append(target,
+      reading('reference-metric','当前 RTT',formatMetric(sample?.current_rtt_ms,'ms')),
+      reading('reference-metric','P95',formatMetric(sample?.p95_ms,'ms')),
+      reading('reference-metric','未响应',formatMetric(sample?.loss_percent,'%')),
+      reading('reference-time',sample?'采样':'',sample?localTime(sample.observed_at):known.includes(id)?'暂无近期采样':'未接入'));
+    body.append(row);
+  }
+  scroll.append(table);
+  panel.append(scroll,el('p','route-meta',node.online?'注册归属与公开测试点仅作参考；不保证独立路径，不代表家庭宽带。点击目标查看各自历史。':'节点离线，近期采样可能已过期；点击目标查看各自历史。'));
+  return panel;
 }
 function regionCharts(node,known,targetID,summaryCard){
   const grid=el('div','region-charts'), bars=el('section','panel region-chart'), heat=el('section','panel region-chart');
@@ -855,7 +992,7 @@ async function route(background=false,polling=false){
       clearCharts();app.replaceChildren(content);renderedHash=hash;
       if(focusedIndex>=0){
         const controls=[...app.querySelectorAll('button,a,select,input,summary')];
-        const key=['overviewTargetPicker','compareNode','compareRange','comparePicker','compareTime','metric'].find(name=>active.dataset[name]);
+        const key=['overviewTargetPicker','overviewDensity','overviewDisclosure','overviewNodeLink','compareNode','compareRange','comparePicker','compareTime','metric'].find(name=>active.dataset[name]);
         const equivalent=key&&controls.find(control=>control.dataset[key]===active.dataset[key]);
         const replacement=controls[focusedIndex];
         // Restore only the same control; never move focus to a different node/action.
@@ -917,7 +1054,7 @@ const styleCSS = `
 .route-nodes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:24px}.route-node{display:grid;gap:10px;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}.route-node span,.route-node small{color:var(--muted);font-size:12px}.route-node.active,.matrix-cell.active{border-color:var(--blue);background:var(--raised)}.table-scroll{overflow-x:auto}.route-matrix{width:100%;border-spacing:10px;min-width:510px}.route-matrix th{font-size:13px;text-align:left;white-space:nowrap;color:var(--muted)}.matrix-cell{display:grid;gap:8px;padding:16px;border:1px solid var(--line-soft);border-radius:10px;min-height:110px}.matrix-cell strong{font:20px var(--mono)}.matrix-cell span,.matrix-cell small{font-size:11px;color:var(--muted)}.matrix-cell.missing strong{font:14px inherit;color:var(--subtle)}.matrix-panel{margin-bottom:18px}.route-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;border:1px solid var(--line-soft);border-radius:12px;background:var(--surface)}.route-stats .metric-cell{border:0}.route-stats .metric-value{font-size:13px}.asn-path{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:22px 0 14px}.asn-chip{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--raised);color:var(--blue);font:12px var(--mono)}.asn-chip.unknown{border-style:dashed;border-color:var(--line);background:transparent;color:var(--muted)}.hop-table{width:100%;border-collapse:collapse;font-size:12px;min-width:790px}.hop-table th,.hop-table td{text-align:left;vertical-align:top;padding:13px 10px;border-bottom:1px solid var(--line-soft)}.hop-table th{color:var(--subtle);font-size:11px;font-weight:500}.hop-table td:nth-child(-n+3){font-family:var(--mono);white-space:nowrap}.hop-table td:nth-child(4){max-width:290px;overflow-wrap:anywhere}.route-panel .route-meta{line-height:1.65}.route-panel{margin-top:18px}.detail-lower{min-width:0}.detail-lower>.panel{min-width:0}@media(max-width:760px){.route-nodes{grid-template-columns:1fr}.route-node{padding:15px}.route-stats{grid-template-columns:1fr 1fr}.route-stats .metric-cell{padding:12px}.topbar-inner{gap:8px}.freshness{max-width:150px}}
 :root{font-family:-apple-system,"SF Pro Text","PingFang SC","Noto Sans SC",sans-serif;color:var(--text);background:var(--bg);font-synthesis:none;--radius:16px;--mono:"SFMono-Regular","Cascadia Code",ui-monospace,monospace}*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;min-height:100vh;background:radial-gradient(circle at 18% -10%,var(--raised),transparent 34rem),linear-gradient(180deg,var(--bg),var(--bg) 36rem);color:var(--text)}a{color:inherit;text-decoration:none}button,a{font:inherit}:focus-visible{outline:2px solid var(--blue);outline-offset:3px}.topbar{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--line-soft);background:var(--surface);backdrop-filter:blur(18px)}.topbar-inner{width:min(1180px,calc(100% - 36px));height:64px;margin:auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.brand{display:flex;align-items:center;gap:10px;width:max-content}.brand-mark{width:27px;height:27px;border:1px solid var(--blue);border-radius:8px;background:var(--raised);box-shadow:inset 0 0 0 5px var(--bg);position:relative}.brand-mark:after{content:"";position:absolute;width:5px;height:5px;right:3px;top:3px;border-radius:50%;background:var(--green);box-shadow:0 0 11px var(--green)}.brand strong{display:block;font-size:14px}.brand small{display:block;margin-top:2px;color:var(--subtle);font:9px/1 var(--mono);letter-spacing:.1em}.nav-link{display:block;padding:9px 14px;border:1px solid transparent;border-radius:9px;color:var(--muted);font-size:13px}.nav-link.active{background:var(--raised);border-color:var(--line-soft);color:var(--text)}.freshness{justify-self:end;color:var(--muted);font-size:12px}.sync-dot,.status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);margin-right:8px}.sync-dot.offline,.status-dot.offline{background:var(--red);box-shadow:none}.status-dot.warning{background:var(--amber)}main{width:min(1180px,calc(100% - 36px));margin:auto;padding:50px 0 78px;outline:none}main:focus{outline:none}.page-head{display:flex;justify-content:space-between;align-items:end;gap:24px;margin:18px 0 30px}.eyebrow{margin:0 0 8px;color:var(--subtle);font:10px/1.2 var(--mono);letter-spacing:.12em}.page-head h1{margin:0;font-size:clamp(30px,5vw,48px);letter-spacing:-.045em}.page-note{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.6}.summary-pill{padding:10px 13px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px;white-space:nowrap}.node-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.node-card{min-width:0;border:1px solid var(--line-soft);border-radius:var(--radius);background:linear-gradient(180deg,var(--surface),var(--surface));overflow:hidden;transition:transform .18s,border-color .18s}.node-card:hover{transform:translateY(-2px);border-color:var(--line)}.node-card.warning{border-color:var(--warn-line)}.node-card.offline{border-color:var(--bad-line)}.card-head{padding:20px 20px 16px;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line-soft)}.node-title{display:flex;align-items:center}.node-title .status-dot{margin-right:10px}.node-name{margin:0;font-size:17px;letter-spacing:-.02em}.node-meta{margin:5px 0 0 25px;color:var(--subtle);font:10px/1.3 var(--mono)}.state-label{padding:5px 8px;border-radius:7px;background:var(--good-bg);color:var(--green);font:10px/1.2 var(--mono);height:max-content}.state-label.warning{background:var(--warn-bg);color:var(--amber)}.state-label.offline{background:var(--bad-bg);color:var(--red)}.hero-metric{padding:19px 20px 17px;display:flex;justify-content:space-between;align-items:end;gap:14px}.metric-label{display:block;color:var(--subtle);font-size:11px}.metric-big{margin-top:5px;font:33px/1 var(--mono);letter-spacing:-.07em}.metric-big span{margin-left:4px;color:var(--subtle);font-size:11px;letter-spacing:0}.quality-note{text-align:right;color:var(--muted);font-size:11px;line-height:1.65}.quality-note strong{color:var(--text);font-weight:500}.metric-grid{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}.metric-cell{padding:13px 20px}.metric-cell:nth-child(odd){border-right:1px solid var(--line-soft)}.metric-cell:nth-child(-n+2){border-bottom:1px solid var(--line-soft)}.metric-value{display:block;margin-top:5px;font:14px/1.2 var(--mono)}.warning{color:var(--amber)}.resource-list{padding:16px 20px;display:grid;gap:11px}.resource-row{display:grid;grid-template-columns:42px 1fr 34px;align-items:center;gap:9px;color:var(--muted);font-size:10px}.counter-row strong{grid-column:2/4;color:var(--text);text-align:right;font:10px/1 var(--mono)}.bar-track{height:3px;border-radius:99px;background:var(--line-soft);overflow:hidden}.bar-fill{display:block;height:100%;background:var(--blue)}.bar-fill.warning{background:var(--amber)}.resource-number{text-align:right;font:10px/1 var(--mono)}.card-foot{padding:11px 12px 11px 20px;border-top:1px solid var(--line-soft);display:flex;justify-content:space-between;align-items:center}.last-seen{color:var(--subtle);font-size:10px}.text-button{padding:8px 9px;border-radius:7px;color:var(--blue);font-size:11px}.text-button:hover{background:var(--raised)}.compare-section{margin-top:36px}.section-head{min-height:55px;padding:0 2px;display:flex;align-items:center;justify-content:space-between;gap:16px}.section-title{margin:0;font-size:16px}.section-meta{color:var(--subtle);font:10px/1.3 var(--mono)}.compare-panel,.panel{border:1px solid var(--line-soft);border-radius:var(--radius);background:var(--surface);overflow:hidden}.compare-toolbar,.panel>.section-head{min-height:65px;padding:13px 18px;border-bottom:1px solid var(--line-soft)}.compare-toolbar{display:flex;align-items:center;justify-content:space-between;gap:18px}.compare-subtitle{margin:5px 0 0;color:var(--subtle);font-size:11px}.metric-tabs,.range-tabs{display:flex;gap:4px;padding:4px;border:1px solid var(--line-soft);border-radius:10px;background:var(--bg);overflow-x:auto}.metric-tab,.range-button{min-height:34px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;white-space:nowrap;font-size:12px;display:grid;place-items:center}.metric-tab.active,.range-button.active{color:var(--text);background:var(--raised)}.legend-host{min-height:43px;padding:12px 18px 0}.series-legend{display:flex;flex-wrap:wrap;gap:12px 22px}.series-key{display:grid;grid-template-columns:15px auto auto;align-items:center;gap:7px;color:var(--muted);font-size:10px}.series-line{height:2px}.series-value{color:var(--text);font:10px/1 var(--mono)}.compare-chart-wrap,.chart-wrap{padding:8px 16px 13px}.compare-chart-wrap{position:relative}.compare-tooltip{position:absolute;z-index:2;min-width:178px;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);box-shadow:0 18px 52px #0008;pointer-events:none;transform:translate(-50%,calc(-100% - 12px))}.tooltip-time{margin-bottom:6px;color:var(--subtle);font:9px/1.2 var(--mono)}.tooltip-row{display:flex;justify-content:space-between;gap:16px;min-height:21px;color:var(--muted);font-size:10px}.tooltip-row strong{color:var(--text);font:10px/1 var(--mono)}.chart{display:block;width:100%;height:255px}.compare-chart{height:285px}.chart-caption{margin:5px 0 0;color:var(--subtle);font:9px/1.3 var(--mono);text-align:right}.page-state{min-height:55vh;display:grid;place-content:center;gap:8px;text-align:center;color:var(--muted)}.page-state strong{color:var(--text);font-size:17px}.page-state p{margin:0;max-width:420px;line-height:1.6}.button,.back-button{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--muted);cursor:pointer;display:grid;place-items:center}.button{justify-self:center;margin-top:8px}.back-button{width:max-content}.detail-stat-grid{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid var(--line-soft);border-radius:var(--radius);background:var(--surface);overflow:hidden;margin-bottom:18px}.detail-stat{padding:17px;border-right:1px solid var(--line-soft)}.detail-stat:last-child{border-right:0}.detail-stat-value{display:block;margin-top:7px;font:16px/1.1 var(--mono)}.detail-chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.detail-chart-grid .chart{height:220px}.detail-lower{display:grid;grid-template-columns:1.2fr .8fr;gap:14px;margin-top:14px}.route-body{padding:17px 18px}.route-summary{display:flex;align-items:center;justify-content:space-between;gap:12px}.route-state{display:flex;align-items:center;font-size:13px}.route-meta{margin:8px 0;color:var(--subtle);font-size:11px}.route-list{margin:17px 0 0;padding:0;list-style:none}.route-hop{display:grid;grid-template-columns:19px 1fr auto;gap:9px;min-height:36px;align-items:center;position:relative;color:var(--muted);font:10px/1.2 var(--mono)}.route-hop:before{content:"";position:absolute;left:3px;top:0;bottom:0;width:1px;background:var(--line)}.route-hop:first-child:before{top:50%}.route-hop:last-child:before{bottom:50%}.hop-dot{width:7px;height:7px;border-radius:50%;background:var(--blue);z-index:1}.hop-dot.changed{background:var(--amber)}.hop-rtt{color:var(--subtle)}.route-diff{margin-top:13px;padding:12px;border:1px solid var(--warn-line);background:var(--warn-bg);color:var(--muted);border-radius:9px;font-size:11px;line-height:1.65}.route-diff strong{color:var(--amber)}.config-list{padding:16px 18px;display:grid;gap:12px}.config-row{display:flex;justify-content:space-between;gap:15px;color:var(--muted);font-size:11px}.config-row code{max-width:64%;color:var(--text);font:10px/1.4 var(--mono);text-align:right;overflow-wrap:anywhere}.empty{color:var(--muted)}
 .topnav{display:flex;gap:3px}.recent-alerts{margin-top:36px}.alert-filters{display:flex;gap:10px;margin:-14px 0 24px;padding:14px;border:1px solid var(--line-soft);border-radius:14px;background:var(--surface)}.filter-field{display:grid;gap:6px;min-width:160px;color:var(--subtle);font-size:10px}.filter-select{min-height:38px;padding:0 34px 0 11px;border:1px solid var(--line);border-radius:9px;background:var(--raised);color:var(--text)}.alert-list{display:grid;gap:9px}.alert-event{display:grid;grid-template-columns:92px minmax(180px,1.4fr) minmax(120px,.65fr) minmax(160px,.9fr) minmax(150px,.9fr) auto;align-items:center;gap:16px;padding:16px 17px;border:1px solid var(--line-soft);border-radius:13px;background:var(--surface)}.alert-event.active{border-color:var(--bad-line)}.alert-event.focused{border-color:var(--amber);box-shadow:0 0 0 3px var(--warn-bg)}.alert-severity{display:flex;align-items:center;font-size:11px}.alert-severity.active{color:var(--red)}.alert-severity.recovered{color:var(--green)}.alert-title{display:block;font-size:13px}.alert-meta{display:block;margin-top:6px;color:var(--subtle);font:9px/1.3 var(--mono)}.alert-value strong{display:block;margin-top:6px;font:11px/1.2 var(--mono)}.alert-timing{display:grid;gap:6px;color:var(--muted);font-size:10px}.alert-timing small{color:var(--subtle);font:9px/1 var(--mono)}.alert-notify{color:var(--muted);font-size:10px;line-height:1.5}.alert-notify.failed{color:var(--red)}.alert-empty{padding:42px 20px;border:1px dashed var(--line);border-radius:14px;text-align:center;color:var(--muted)}.focused-alert{margin-bottom:18px}.focused-alert>.eyebrow{color:var(--amber)}
-@media(max-width:900px){.node-grid{grid-template-columns:1fr}.node-card{display:grid;grid-template-columns:1fr 1fr}.card-head,.resource-list,.card-foot{grid-column:1/-1}.hero-metric{border-right:1px solid var(--line-soft)}.metric-grid{border-top:0}.detail-stat-grid{grid-template-columns:repeat(3,1fr)}.detail-stat:nth-child(3){border-right:0}.detail-stat:nth-child(-n+3){border-bottom:1px solid var(--line-soft)}.detail-lower{grid-template-columns:1fr}.alert-event{grid-template-columns:90px 1fr 130px}.alert-timing,.alert-notify,.alert-event>.text-button{grid-column:2/4}.alert-filters{overflow-x:auto}}
+@media(max-width:900px){.node-grid{grid-template-columns:1fr}.node-card{display:grid;grid-template-columns:1fr 1fr}.card-head,.resource-list,.card-foot{grid-column:1/-1}.hero-metric{border-right:1px solid var(--line-soft)}.metric-grid{border-top:0}.detail-stat-grid{grid-template-columns:repeat(3,1fr)}.detail-stat:nth-child(3){border-right:0}.detail-stat:nth-child(-n+3){border-bottom:1px solid var(--line-soft)}.detail-lower{grid-template-columns:1fr}.alert-event{grid-template-columns:90px 1fr 130px}.alert-timing,.alert-notify,.alert-event>.text-button{grid-column:2/4}.alert-filters{flex-wrap:wrap}.alert-filters>.filter-field{max-width:100%}.alert-filters .filter-select{min-width:0}}
 @media(max-width:620px){.topbar-inner{width:calc(100% - 24px);grid-template-columns:1fr auto;height:58px}.topbar nav{display:none}.freshness{font-size:10px}.brand small{display:none}main{width:calc(100% - 24px);padding:24px 0 55px}.page-head{display:block;margin-bottom:20px}.page-head>*:last-child{margin-top:15px}.summary-pill{width:max-content}.node-card{display:block}.hero-metric{border-right:0}.metric-grid{border-top:1px solid var(--line-soft)}.compare-toolbar{align-items:flex-start;flex-direction:column}.metric-tabs{width:100%}.metric-tab{flex:1}.series-legend{display:grid;grid-template-columns:1fr 1fr}.chart,.compare-chart{height:225px}.detail-stat-grid{grid-template-columns:1fr 1fr}.detail-stat:nth-child(n){border-right:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}.detail-stat:nth-child(even){border-right:0}.detail-stat:nth-last-child(-n+2){border-bottom:0}.detail-chart-grid{grid-template-columns:1fr}.range-tabs{width:100%}.range-button{flex:1}.card-foot{gap:10px}.last-seen{max-width:65%}}
 @media(max-width:620px){.topbar-inner{height:auto;min-height:86px;padding-top:10px}.topbar nav{display:flex;flex-wrap:wrap;grid-column:1/-1;justify-content:center;padding:7px 0}.alert-filters{margin-top:0}.filter-field{min-width:140px}.alert-event{grid-template-columns:1fr;gap:10px}.alert-timing,.alert-notify,.alert-event>.text-button{grid-column:auto}.alert-value{display:flex;justify-content:space-between}.alert-value strong{margin:0}.alert-event>.text-button{justify-self:start}}
 .topbar{background:var(--surface);backdrop-filter:none}
@@ -958,6 +1095,26 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .route-data-state{padding:6px 12px;border-radius:20px;background:var(--good-bg);color:var(--green);font-size:12px;white-space:nowrap}
 .route-data-state.offline{background:var(--warn-bg);color:var(--amber)}
 .reference-comparison{margin-top:18px;padding:18px 20px}.reference-comparison .hop-table{min-width:760px}.reference-comparison .hop-table td:first-child{font-family:inherit}.reference-comparison [aria-current=true]{font-weight:700;text-decoration:underline}
+.reference-comparison .table-scroll{container:reference-points / inline-size}
+.reference-comparison :is(.reference-window,.reference-mobile-label){display:none}
+@container reference-points (width < 760px){
+  .reference-comparison :is(.hop-table,tbody){display:block;min-width:0}
+  .reference-comparison thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .reference-comparison .reference-window{display:block;text-align:left;color:var(--muted);font-size:11px;padding:0 3px 6px}
+  .reference-comparison tbody tr{
+    display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr) minmax(0,1fr);align-items:baseline;
+    gap:3px 6px;padding:0 3px 10px;border-block-start:1px solid var(--line-soft);
+  }
+  .reference-comparison .hop-table tbody td{min-width:0;padding:0;border:0;overflow-wrap:anywhere}
+  .reference-comparison .reference-target{grid-column:1/3;grid-row:1}
+  .reference-comparison .reference-target a{
+    display:flex;align-items:center;min-height:44px;width:fit-content;max-width:100%;padding:0 2px;font-size:12px;
+  }
+  .reference-comparison .reference-target a:focus-visible{outline-offset:-1px}
+  .reference-comparison .reference-time{grid-column:3;grid-row:1;text-align:right;font-size:11px;color:var(--muted)}
+  .reference-comparison .reference-metric{grid-row:2;font-variant-numeric:tabular-nums}
+  .reference-comparison .reference-mobile-label{display:inline;margin-inline-end:3px;color:var(--muted);font-size:11px}
+}
 .detail-lower.node-config{grid-template-columns:minmax(0,1fr)}
 .overview-selection{display:flex;align-items:center;gap:20px;padding:18px 22px;margin-bottom:22px;flex-wrap:wrap}.overview-selection .filter-field{min-width:0;max-width:100%;flex:0 1 310px}.overview-selection .filter-select{width:100%;max-width:100%}.overview-selection .route-meta{flex:1 1 260px;margin:0}.card-alert-reasons{display:flex;flex-direction:column;gap:8px;padding:16px 22px;border-top:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}.node-card.offline .metric-grid,.node-card.offline .hero-metric{background:var(--surface)}
 .route-page .route-stats{gap:14px;border:0;background:transparent;margin:20px 0}
@@ -1079,6 +1236,69 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   .compare-target-field{flex:none;width:100%}
   .compare-controls .metric-tabs{max-width:100%}
   .compare-node-list{grid-template-columns:minmax(0,1fr)}
+}
+
+.overview-heading-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.overview-density{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.overview-density-options{display:inline-flex;max-width:100%;gap:2px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.overview-density-choice{min-height:44px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--text);white-space:nowrap;cursor:pointer}
+.overview-density-choice:hover,.overview-density-choice[aria-pressed=true]{background:var(--raised);color:var(--accent)}
+.overview-density-choice[aria-pressed=true]{font-weight:650}
+.overview-density-current{font-size:12px;color:var(--muted)}
+.node-compact-toggle,.node-compact-report,.node-compact-link{display:none}
+
+.node-grid[data-layout="compact"]{grid-template-columns:minmax(0,1fr);gap:8px}
+.node-grid[data-layout="compact"] .node-card{
+  display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.9fr) minmax(0,1.3fr) auto;
+  grid-template-areas:"name rtt loss traffic toggle";
+  align-items:center;gap:4px 14px;padding:8px 12px;border-radius:11px;
+}
+.node-grid[data-layout="compact"] .card-head{
+  grid-area:name;display:grid;grid-template-columns:minmax(0,max-content) max-content;
+  align-items:start;justify-content:start;min-width:0;gap:3px 6px;padding:0;border:0;
+}
+.node-grid[data-layout="compact"] .node-title-wrap{min-width:0}
+.node-grid[data-layout="compact"] .node-name{font-size:15px;overflow-wrap:anywhere}
+.node-grid[data-layout="compact"] .node-meta{margin:2px 0 0;overflow-wrap:anywhere}
+.node-grid[data-layout="compact"] .card-head .state-label{justify-self:start;white-space:nowrap}
+.node-grid[data-layout="compact"] :is(.node-standard-name,.card-head .status-dot){display:none}
+.node-grid[data-layout="compact"] .node-compact-link{display:inline}
+.node-compact-link:hover,.node-compact-link:focus-visible{text-decoration:underline;color:var(--accent)}
+.node-grid[data-layout="compact"] .node-compact-report{display:block;grid-column:1/-1;font-size:11px;color:var(--red)}
+.node-grid[data-layout="compact"] .hero-metric{grid-area:rtt;display:block;min-width:0;padding:0;border:0;background:none}
+.node-grid[data-layout="compact"] .metric-big{margin-top:3px;font:650 15px/1.25 var(--mono)}
+.node-grid[data-layout="compact"] .node-card.offline :is(.metric-big,.node-loss .metric-value){color:var(--muted)}
+.node-grid[data-layout="compact"] .quality-note{display:none}
+.node-grid[data-layout="compact"] .quality-note.missing{display:block;text-align:left}
+.node-grid[data-layout="compact"] .quality-note :is(span,br){display:none}
+.node-grid[data-layout="compact"] .metric-grid{display:contents}
+.node-grid[data-layout="compact"] .metric-cell{min-width:0;padding:4px 0;border:0;background:none}
+.node-grid[data-layout="compact"] .node-loss{grid-area:loss;padding:0}
+.node-grid[data-layout="compact"] .metric-value{margin-top:3px;font-weight:650}
+.node-grid[data-layout="compact"] .node-compact-toggle{
+  grid-area:toggle;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);color:var(--accent);white-space:nowrap;cursor:pointer;font-size:12px;
+}
+.node-compact-toggle::after{
+  content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;
+  transform:translateY(-2px) rotate(45deg);
+}
+.node-compact-toggle[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
+.node-grid[data-layout="compact"] .node-compact-toggle:hover{background:var(--raised)}
+.node-grid[data-layout="compact"] .node-card:not(.node-expanded) :is(.metric-cell:not(.node-loss),.resource-list,.card-alert-reasons,.card-foot){display:none}
+.node-grid[data-layout="compact"] :is(.resource-list,.card-alert-reasons,.card-foot){grid-column:1/-1;padding:7px 0}
+.node-grid[data-layout="compact"] :is(.card-foot .text-button,.offline .card-foot){display:none}
+@media(max-width:620px){
+  .overview-page>.page-head{margin-top:8px}
+  .overview-selection{gap:10px;padding:14px;margin-bottom:16px}
+  .node-grid[data-layout="compact"] .node-card{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.02fr) minmax(0,1.9fr) auto;
+    grid-template-areas:"name name name toggle" "rtt loss traffic toggle";gap:4px 8px;padding:6px 10px 8px;
+  }
+  .node-grid[data-layout="compact"] .node-card:not(.node-expanded) .node-meta{display:none}
+  .node-grid[data-layout="compact"] .node-loss-window{display:none}
+  .node-grid[data-layout="compact"] :is(.metric-big,.metric-value){font-size:13px}
 }
 
 `
