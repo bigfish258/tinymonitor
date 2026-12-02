@@ -490,10 +490,13 @@ assert.notEqual(app.querySelector('.node-traffic'), pressedTrafficLink, 'redraw 
 
 const cycleBatch = {
   full: {state:'complete', settings:{direction:'both',quota:{value:'1.5',unit:'GB'}}, used_bytes:1e9, remaining_bytes:5e8},
-  part: {state:'partial', settings:{direction:'tx',quota:{value:'5',unit:'GiB'}}, used_bytes:3*2**27},
+  part: {state:'partial', settings:{direction:'both',quota:{value:'0.02',unit:'GB'}}, used_bytes:5e6},
   uncapped: {state:'complete', settings:{direction:'rx',quota:null}, used_bytes:512*2**20},
   unset: {state:'unconfigured', settings:null},
   waiting: {state:'waiting', settings:{direction:'tx',quota:{value:'1.5',unit:'GB'}}, used_bytes:null},
+  zero: {state:'complete', settings:{direction:'tx',quota:{value:'1',unit:'GiB'}}, used_bytes:0},
+  over: {state:'complete', settings:{direction:'tx',quota:{value:'1',unit:'GiB'}}, used_bytes:2**31},
+  lower: {state:'partial', settings:{direction:'both',quota:{value:'0.02',unit:'GB'}}, used_bytes:5999999},
 };
 const batchCards = new Element('section');
 for (const nodeID of Object.keys(cycleBatch)) {
@@ -507,14 +510,18 @@ await trafficUI.loadOverview(batchCards, {...trafficContext, request:async url=>
   return {nodes:[], cycles:cycleBatch};
 }});
 assert.equal(batchFetches,1,'plans share the daily overview request');
-const [full,partial,uncapped,unset,waiting] = batchCards.querySelectorAll('.node-cycle');
-assert.match(full.textContent,/已用 1 GB.*2099-12-31 17:30（北京时间）.*估算剩余 0.5 GB/);
-assert.match(partial.textContent,/至少已计入 0.375 GiB/);
-assert.match(uncapped.textContent,/已用 512.00 MiB/);
-assert.match(waiting.textContent,/暂无有效用量/);
-for (const card of [partial,uncapped,waiting]) assert.doesNotMatch(card.textContent,/估算剩余/);
+const cycleCards = batchCards.querySelectorAll('.node-cycle');
+const [full,partial,uncapped,unset,waiting,zero,over] = cycleCards;
+assert.deepEqual(cycleCards.map(card=>card.querySelector('.resource-number').textContent),
+  ['1 GB','至少 5 MB','512 MiB','设置套餐 →','暂无有效用量','0 B','2 GiB','至少 5.99 MB']);
+for (const card of cycleCards) assert.doesNotMatch(card.textContent,/下次重置|估算剩余|入站＋出站|只计出站/);
+assert.ok(Math.abs(parseFloat(full.querySelector('.bar-fill').style.width)-100/1.5)<0.001);
+assert.equal(partial.querySelector('.bar-fill').style.width,'25%');
+assert.equal(zero.querySelector('.bar-fill').style.width,'0%');
+assert.equal(over.querySelector('.bar-fill').style.width,'100%');
+for (const card of [uncapped,unset,waiting]) assert.equal(card.querySelector('.bar-track'),null);
+assert.equal(partial.querySelector('a').href,'#/nodes/part?range=24h&section=traffic&target=cq');
 assert.equal(unset.querySelector('a').href,'#/nodes/unset?range=24h&section=traffic&target=cq&plan=edit');
-assert.match(unset.textContent,/设置套餐/);
 
 const themeStore=new Map();
 sandbox.localStorage={getItem:key=>themeStore.get(key)??null,setItem:(key,value)=>themeStore.set(key,value)};

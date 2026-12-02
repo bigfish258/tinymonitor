@@ -10,7 +10,7 @@ tinymonitor 是一个自托管的 VPS 监控面板。你可以在浏览器里看
 - 在「节点总览」可手动切换标准卡片和紧凑布局，后台刷新会保留选择。默认「自动」在 900 px 及以下用紧凑布局，更宽的窗口用标准卡片。
 - 「地区线路参考」可查看 VPS 到公共探测点的延迟、未响应率和逐跳快照，选中目标后可从摘要打开对应历史。新装 Agent 首次接入时默认有 15 个公共探测目标，也可以在节点详情添加自己有权探测的 IP 或域名。要测 VPS 到自己的 Mac 的接收吞吐，可另行配置「本机实测」。
 - 点首页卡片的「今天流量」，直接到节点详情的「每日流量」，一起看今天和昨天的入站、出站。这里按北京时间自然日统计主网卡用量。「部分数据」提示当天统计不全，「已计入」显示目前算出的用量。
-- 首页和节点详情都能看「本期流量」。在节点详情设置每月重置日和时间（北京时间）、计量方向及可选额度。数据不完整时，已有的用量会标为「至少已计入」。数据完整且设置了额度时，会显示估算剩余。
+- 首页的「本期流量」在一行显示实际用量，设有额度时还会画出用量条。数据不完整时用「至少」标明已计入的用量。点这行进入节点详情，可以设置每月重置日和时间（北京时间）、计量方向和额度。数据完整且设有额度时，详情会显示估算剩余。
 - 在「告警记录」按节点和状态查历史，时间可选 24 小时、7 天或 30 天。窄屏上筛选框会随空间换行，时间选项也能直接点到。
 
 发行包、程序、服务、系统账户和配置路径使用 `tinyprobe` 标识。复制命令时请保留这些名称。
@@ -31,10 +31,10 @@ tinymonitor 是一个自托管的 VPS 监控面板。你可以在浏览器里看
 
 ### 运行一键安装
 
-在空白 VPS 的 root 终端执行 `v0.1.8` 首装命令。
+在空白 VPS 的 root 终端执行 `v0.1.9` 首装命令。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.8/install.sh | bash -s -- --address auto --accept-acme-terms'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.9/install.sh | bash -s -- --address auto --accept-acme-terms'
 ```
 
 `--address auto` 自动识别公网 IPv4，也支持 Compute Engine 的外部 IPv4。用域名或手动指定 IPv4 时，把 `auto` 换成对应地址。`--accept-acme-terms` 表示同意 Let’s Encrypt 的签发和续期条款。证书签发后，地址会出现在公开证书记录中。自选端口、域名和预检的用法见 [Hub 安装选项](deploy/hub/README.md#安装前)。
@@ -50,10 +50,10 @@ bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -
 
 ## 更新已有 Hub
 
-在**运行 Hub 的 VPS** 上执行 `v0.1.8` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
+在**运行 Hub 的 VPS** 上执行 `v0.1.9` 更新命令。适用于按本项目标准路径安装并已启用网页登录的 amd64 或 arm64 Hub。使用 root 或有 sudo 权限的账号。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.8/update-hub.sh | bash'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.9/update-hub.sh | bash'
 ```
 
 脚本下载并校验更新包，备份现有 SQLite 和旧程序，再短暂重启 Hub。新版启动或登录页健康检查失败时，脚本会尝试自动恢复旧程序和更新前的数据库快照。更新成功后用原账号重新登录，已有节点和历史保留，Agent 继续上报。[更新与回退说明](deploy/hub/README.md#原地更新-hub)

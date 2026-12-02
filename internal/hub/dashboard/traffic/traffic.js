@@ -166,6 +166,15 @@
         ? cycleBytes(report.remaining_bytes, unit) : '',
     };
   }
+  function overviewCycleBytes(value, unit, lowerBound) {
+    const decimal = unit === 'GB' || unit === 'TB';
+    const base = decimal ? 1000 : 1024;
+    const units = decimal ? ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'] : ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+    let scale = 0;
+    while (value >= base && scale < units.length - 1) { value /= base; scale++; }
+    if (lowerBound) value = Math.floor(value * 100) / 100;
+    return value.toLocaleString('zh-CN', {maximumFractionDigits: 2}) + ' ' + units[scale];
+  }
   function cycleCard(node, targetID) {
     const host = make('div', 'node-cycle');
     host.dataset.node = node.node_id;
@@ -178,24 +187,32 @@
     const settings = report?.settings;
     const unconfigured = report?.state === 'unconfigured';
     const ready = unconfigured || Boolean(settings);
-    const body = make(ready ? 'a' : 'div', 'traffic-cycle-card');
-    const title = make('span', 'traffic-cycle-card-title');
-    title.append(make('span', '', '本期流量'));
-    body.append(title);
+    const body = make(ready ? 'a' : 'div', 'resource-row traffic-cycle-card');
+    body.append(make('span', 'traffic-cycle-card-label', '本期流量'));
     if (ready) {
       body.href = host.dataset.detailURL + (unconfigured ? '&plan=edit' : '');
       body.dataset.overviewNodeLink = 'cycle:' + host.dataset.node;
     }
     if (unconfigured) {
       body.setAttribute('aria-label', '为 ' + host.dataset.nodeName + ' 设置套餐');
-      title.append(make('strong', 'traffic-cycle-card-action', '设置套餐 →'));
+      body.append(make('span', 'resource-number traffic-cycle-card-action', '设置套餐 →'));
     } else if (settings) {
-      const {label, used, remaining} = cycleAmounts(report);
-      title.append(make('strong', '', label ? label + ' ' + used : used));
-      body.append(make('small', '', '下次重置 ' + cycleTime(report.reset_at) + '（北京时间）'));
-      body.append(make('small', '', cycleDirections[settings.direction] + (remaining ? ' · 估算剩余 ' + remaining : '')));
+      const used = report.used_bytes, quota = settings.quota;
+      const known = Number.isFinite(used) && used >= 0;
+      const lowerBound = report.state !== 'complete';
+      const amount = known ? (lowerBound ? '至少 ' : '') + overviewCycleBytes(used, quota?.unit, lowerBound) : '暂无有效用量';
+      const limit = Math.floor(Number(quota?.value) * quotaScales[quota?.unit]);
+      if (known && Number.isFinite(limit) && limit > 0) {
+        const track = make('span', 'bar-track'), fill = make('span', 'bar-fill');
+        track.setAttribute('aria-hidden', 'true');
+        fill.style.width = Math.min(100, used / limit * 100) + '%';
+        track.append(fill);
+        body.append(track);
+      }
+      body.setAttribute('aria-label', host.dataset.nodeName + ' 本期流量，' + amount);
+      body.append(make(known ? 'strong' : 'span', 'resource-number', amount));
     } else {
-      title.append(make('span', 'traffic-cycle-card-status', failed ? '读取失败' : '正在读取…'));
+      body.append(make('span', 'resource-number', failed ? '读取失败' : '正在读取…'));
     }
     host.replaceChildren(body);
   }

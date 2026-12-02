@@ -219,11 +219,12 @@ function renderNodeCard(node, targetID, activeEvents=[]) {
   card.append(grid);
   const resources = el('div','resource-list');
   resources.append(resource('内存',node.system?.memory_used_bytes,node.system?.memory_total_bytes),resource('磁盘',node.system?.disk_used_bytes,node.system?.disk_total_bytes));
-  card.append(resources);
-  if(window.TinyProbeTraffic){
-    card.append(window.TinyProbeTraffic.card(node,targetID));
-    if(document.querySelector('#appearance-link'))card.append(window.TinyProbeTraffic.cycleCard(node,targetID));
+  if(window.TinyProbeTraffic && document.querySelector('#appearance-link')){
+    resources.className += ' cycle-resources';
+    resources.append(window.TinyProbeTraffic.cycleCard(node,targetID));
   }
+  card.append(resources);
+  if(window.TinyProbeTraffic)card.append(window.TinyProbeTraffic.card(node,targetID));
 
   const toggle = el('button','node-compact-toggle');
   toggle.type = 'button';
@@ -422,7 +423,7 @@ function renderCompareChart(wrap,comparison,metric){
 // 按下到松手期间仍然轮询，暂缓重绘手指正在操作的控件。
 let heldOverviewPointer = null;
 app.addEventListener('pointerdown', event => {
-  if (event.button === 0 && event.target.closest('.overview-selection,.overview-density,.node-compact-toggle,.node-compact-link,.node-traffic,.card-foot,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
+  if (event.button === 0 && event.target.closest('.overview-selection,.overview-density,.node-compact-toggle,.node-compact-link,.node-traffic,.traffic-cycle-card,.card-foot,.compare-controls,.compare-plot,.compare-minute')) heldOverviewPointer = event.pointerId;
 });
 function releaseOverviewPointer(event) {
   if (heldOverviewPointer === event.pointerId) heldOverviewPointer = null;
@@ -1293,7 +1294,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 }
 .node-compact-toggle[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
 .node-grid[data-layout="compact"] .node-compact-toggle:hover{background:var(--raised)}
-.node-grid[data-layout="compact"] .node-card:not(.node-expanded) :is(.metric-cell:not(.node-loss),.resource-list,.card-alert-reasons,.card-foot){display:none}
+.node-grid[data-layout="compact"] .node-card:not(.node-expanded) :is(.metric-cell:not(.node-loss),.resource-list:not(.cycle-resources),.resource-list>.resource-row,.card-alert-reasons,.card-foot){display:none}
 .node-grid[data-layout="compact"] :is(.resource-list,.card-alert-reasons,.card-foot){grid-column:1/-1;padding:7px 0}
 .node-grid[data-layout="compact"] :is(.card-foot .text-button,.offline .card-foot){display:none}
 @media(max-width:620px){
