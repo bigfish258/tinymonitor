@@ -15,6 +15,8 @@ import (
 
 var trafficTimezone = time.FixedZone("Asia/Shanghai", 8*60*60)
 
+const trafficBoundaryWindow = 2 * time.Minute
+
 type TrafficDay struct {
 	Date          string     `json:"date"`
 	RXBytes       *uint64    `json:"rx_bytes"`
@@ -112,12 +114,21 @@ func acceptTrafficSample(ctx context.Context, tx *sql.Tx, nodeID string, sample 
 		return err
 	}
 	current := &trafficSample{at: sample.ObservedAt, observation: sample.Traffic}
+	policy, err := loadTrafficCycle(ctx, tx, nodeID)
+	if err != nil {
+		return err
+	}
 	for _, change := range []struct {
 		from, to *trafficSample
 		sign     int64
 	}{{previous, next, -1}, {previous, current, 1}, {current, next, 1}} {
 		for _, contribution := range trafficContributions(change.from, change.to) {
 			if err := applyTrafficContribution(ctx, tx, nodeID, contribution, change.sign); err != nil {
+				return err
+			}
+		}
+		if policy != nil {
+			if err := policy.apply(ctx, tx, nodeID, change.from, change.to, change.sign); err != nil {
 				return err
 			}
 		}
@@ -157,20 +168,24 @@ func trafficMidnight(at time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, trafficTimezone)
 }
 
+func trafficDiscontinuity(a, b *protocol.TrafficObservation) (gap, reset, swap int64) {
+	switch {
+	case a == nil || b == nil || a.Status != "ok" || b.Status != "ok":
+		return 1, 0, 0
+	case a.Interface != b.Interface || a.IfIndex != b.IfIndex:
+		return 0, 0, 1
+	case a.BootID != b.BootID || b.RXBytes < a.RXBytes || b.TXBytes < a.TXBytes:
+		return 0, 1, 0
+	}
+	return 0, 0, 0
+}
+
 func trafficContributions(from, to *trafficSample) []trafficContribution {
 	if from == nil || to == nil || !from.at.Before(to.at) {
 		return nil
 	}
-	a, b := from.observation, to.observation
-	var gap, reset, swap int64
-	switch {
-	case a == nil || b == nil || a.Status != "ok" || b.Status != "ok":
-		gap = 1
-	case a.Interface != b.Interface || a.IfIndex != b.IfIndex:
-		swap = 1
-	case a.BootID != b.BootID || b.RXBytes < a.RXBytes || b.TXBytes < a.TXBytes:
-		reset = 1
-	case trafficDate(from.at) != trafficDate(to.at.Add(-time.Nanosecond)) && to.at.Sub(from.at) > 2*time.Minute:
+	gap, reset, swap := trafficDiscontinuity(from.observation, to.observation)
+	if gap+reset+swap == 0 && trafficDate(from.at) != trafficDate(to.at.Add(-time.Nanosecond)) && to.at.Sub(from.at) > trafficBoundaryWindow {
 		gap = 1
 	}
 	valid := gap+reset+swap == 0
@@ -188,15 +203,21 @@ func trafficContributions(from, to *trafficSample) []trafficContribution {
 		part := trafficContribution{date: trafficDate(start), gap: gap, reset: reset, swap: swap, start: start, end: end}
 		if valid {
 			part.intervals = 1
-			duration := uint64(to.at.Sub(from.at))
-			offsetStart, offsetEnd := uint64(start.Sub(from.at)), uint64(end.Sub(from.at))
-			part.rx = trafficFraction(b.RXBytes-a.RXBytes, offsetEnd, duration) - trafficFraction(b.RXBytes-a.RXBytes, offsetStart, duration)
-			part.tx = trafficFraction(b.TXBytes-a.TXBytes, offsetEnd, duration) - trafficFraction(b.TXBytes-a.TXBytes, offsetStart, duration)
+			part.rx, part.tx = trafficSlice(from, to, start, end)
 		}
 		parts = append(parts, part)
 		start = end
 	}
 	return parts
+}
+
+func trafficSlice(from, to *trafficSample, start, end time.Time) (rx, tx uint64) {
+	duration := uint64(to.at.Sub(from.at))
+	offsetStart, offsetEnd := uint64(start.Sub(from.at)), uint64(end.Sub(from.at))
+	rxDelta := to.observation.RXBytes - from.observation.RXBytes
+	txDelta := to.observation.TXBytes - from.observation.TXBytes
+	return trafficFraction(rxDelta, offsetEnd, duration) - trafficFraction(rxDelta, offsetStart, duration),
+		trafficFraction(txDelta, offsetEnd, duration) - trafficFraction(txDelta, offsetStart, duration)
 }
 
 func trafficFraction(value, elapsed, duration uint64) uint64 {
@@ -386,6 +407,10 @@ func pruneTraffic(ctx context.Context, tx *sql.Tx, now time.Time, limit int) err
 	if _, err := tx.ExecContext(ctx, `DELETE FROM traffic_samples WHERE rowid IN (SELECT rowid FROM traffic_samples s WHERE observed_at<? AND observed_at<(SELECT max(observed_at) FROM traffic_samples baseline WHERE baseline.node_id=s.node_id AND baseline.observed_at<?) ORDER BY observed_at LIMIT ?)`, cutoff, cutoff, limit); err != nil {
 		return fmt.Errorf("prune traffic samples: %w", err)
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM traffic_days WHERE rowid IN (SELECT rowid FROM traffic_days WHERE date<? LIMIT ?)`, trafficDate(trafficMidnight(now).AddDate(0, 0, -29)), limit)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM traffic_days WHERE rowid IN (SELECT rowid FROM traffic_days WHERE date<? LIMIT ?)`, trafficDate(trafficMidnight(now).AddDate(0, 0, -29)), limit); err != nil {
+		return err
+	}
+	// 已结束的账期至少保留到原始样本的修正窗口结束。
+	_, err := tx.ExecContext(ctx, `DELETE FROM traffic_cycle_usage WHERE rowid IN (SELECT rowid FROM traffic_cycle_usage WHERE end_at<=? LIMIT ?)`, cutoff, limit)
 	return err
 }

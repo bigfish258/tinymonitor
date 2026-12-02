@@ -437,6 +437,8 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		login.Appearance = prefs
 		mux := http.NewServeMux()
 		mux.Handle("/api/admin/v1/appearance", prefs)
+		mux.HandleFunc("/api/admin/v1/traffic-cycle/", dashboardHandler.ServeTrafficCycle)
+		mux.HandleFunc("/api/ui/v1/traffic", dashboardHandler.ServeOverviewTrafficWithCycles)
 		if config.Alerts != nil {
 			dashboardURL := config.Enrollment.PublicURL
 			legacyOfflineOnly := true

@@ -220,7 +220,10 @@ function renderNodeCard(node, targetID, activeEvents=[]) {
   const resources = el('div','resource-list');
   resources.append(resource('内存',node.system?.memory_used_bytes,node.system?.memory_total_bytes),resource('磁盘',node.system?.disk_used_bytes,node.system?.disk_total_bytes));
   card.append(resources);
-  if(window.TinyProbeTraffic)card.append(window.TinyProbeTraffic.card(node,targetID));
+  if(window.TinyProbeTraffic){
+    card.append(window.TinyProbeTraffic.card(node,targetID));
+    if(document.querySelector('#appearance-link'))card.append(window.TinyProbeTraffic.cycleCard(node,targetID));
+  }
 
   const toggle = el('button','node-compact-toggle');
   toggle.type = 'button';
@@ -764,13 +767,15 @@ function renderTargetForm(nodeID){
 async function renderDetail(nodeID,rangeName,alertID,context,targetID=''){
   const requestJSON=context.request;const focusedAlert=alertID?await requestJSON('/api/ui/v1/alerts/'+alertID):null;if(focusedAlert?.target_id)targetID=focusedAlert.target_id;const data=await requestJSON('/api/ui/v1/nodes/'+encodeURIComponent(nodeID)+'?range='+rangeName+(targetID?'&target='+encodeURIComponent(targetID):''));if(!context.current())return;if(focusedAlert&&focusedAlert.node_id!==nodeID)throw new Error('告警事件与节点不匹配');targetID=data.primary_target_id||'';rememberReference(nodeID,targetID);const node=data.node,target=node.targets?.find(t=>t.target_id===targetID),state=statusInfo(node);const ranges=el('div','range-tabs');['1h','6h','24h','7d','30d'].forEach(value=>{const link=el('a','range-button'+(value===rangeName?' active':''),value);link.href='#/nodes/'+encodeURIComponent(nodeID)+'?range='+value+(alertID?'&alert='+alertID:'')+(targetID?'&target='+encodeURIComponent(targetID):'');ranges.append(link);});const content=el('div');const back=el('a','back-button','← 返回总览');back.href='#/';content.append(back,pageHead('NODE DETAIL',node.display_name||node.node_id,[node.region_label,node.node_id,'观测目标 '+(targetID||'—')].filter(Boolean).join(' · '),ranges));if(focusedAlert){const focus=el('section','focused-alert');focus.append(el('span','eyebrow','TELEGRAM DEEP LINK'),renderAlertEvent(focusedAlert,true));content.append(focus);}
   const reference=el('section','panel');reference.append(sectionHead('当前观测目标',targetID?routeTargetLabel(targetID):'尚无目标'),el('p','route-meta','本页查看这台 VPS 的状态与所选公共目标的历史趋势；不代表你家网络，也不表示带宽上限。'));const routeLink=el('a','text-button','查看该目标线路 →');routeLink.href=routeURL(nodeID,targetID);const localTest=el('a','text-button','测到我的电脑 →');localTest.href='#/local-test?node='+encodeURIComponent(nodeID);reference.append(routeLink,localTest);content.append(reference);
+  // Keep the native time and select controls mounted while a plan is being edited.
+  if(context.preserve&&!node.revoked&&app.querySelector('.traffic-cycle-form')?.hidden===false)return;
   const previousForm=context.preserve?app.querySelector('.target-add'):null;
   const focusedControl=previousForm?.contains(document.activeElement)?document.activeElement:null;
   if(!node.revoked)reference.append(previousForm||renderTargetForm(node.node_id));
   const stats=el('section','detail-stat-grid');stats.append(detailStat('状态',state.label,!node.online),detailStat('ICMP 当前 RTT',formatMetric(target?.current_rtt_ms,'ms')),detailStat('P95 · 5 分钟',formatMetric(target?.p95_ms,'ms'),target?.p95_ms>=250),detailStat('ICMP 延迟波动',formatMetric(target?.jitter_ms,'ms')),detailStat('ICMP 未响应 · 5 分钟',formatMetric(target?.loss_percent,'%'),target?.loss_percent>=5),detailStat('CPU',formatMetric(node.system?.cpu_percent,'%'),node.system?.cpu_percent>=85));content.append(stats);
   const chartGrid=el('section','detail-chart-grid'),mountCharts=[];const highlight=focusedAlert?{start:focusedAlert.started_at,end:focusedAlert.recovered_at}:null;Object.entries(metricMeta).forEach(([name,meta])=>{const chart=chartPanel(meta.label+'趋势',rangeName+' · '+data.resolution_seconds/60+' 分钟粒度');chartGrid.append(chart.panel);mountCharts.push(()=>mountChart(chart.canvas,[{color:name==='loss'?'--series-3':'--series-1',points:historyPoints(data.history,meta.key)}],meta.unit,null,highlight));});content.append(chartGrid);
   if(context.trafficDays===30)ranges.querySelectorAll('a').forEach(link=>{link.href+='&traffic=30';});
-  const traffic=window.TinyProbeTraffic?.detail(nodeID,context.trafficDays||7,context,{focus:context.focusTraffic});if(traffic)content.append(traffic.host);
+  const traffic=window.TinyProbeTraffic?.detail(nodeID,context.trafficDays||7,context,{focus:context.focusTraffic,cycle:!node.revoked&&!!document.querySelector('#appearance-link'),editPlan:context.editTrafficPlan});if(traffic)content.append(traffic.host);
   const lower=el('section','detail-lower node-config');const config=el('section','panel');config.append(sectionHead('资源与运行信息','只读摘要'));const rows=el('div','config-list');[['Agent version',node.agent_version],['Config digest',node.config_digest],['最后上报',localTime(node.last_seen_at)],['内存',node.system?formatBytes(node.system.memory_used_bytes)+' / '+formatBytes(node.system.memory_total_bytes):'—'],['Swap',node.system?formatBytes(node.system.swap_used_bytes)+' / '+formatBytes(node.system.swap_total_bytes):'—'],['磁盘',node.system?formatBytes(node.system.disk_used_bytes)+' / '+formatBytes(node.system.disk_total_bytes):'—'],['RX 累计',formatBytes(node.system?.rx_bytes)],['TX 累计',formatBytes(node.system?.tx_bytes)]].forEach(([label,value])=>{const row=el('div','config-row');row.append(el('span','',label),el('code','',value||'—'));rows.append(row);});config.append(rows);lower.append(config);content.append(lower);context.commit(content);mountCharts.forEach(mount=>mount());freshness.replaceChildren(el('span','sync-dot '+(node.online?'':'offline')),(node.online?'更新于 ':'数据已过期 · ')+new Date(data.generated_at).toLocaleTimeString());
   focusedControl?.focus({preventScroll:true});
   if(traffic)await traffic.load();
@@ -978,6 +983,7 @@ async function route(background=false,polling=false){
     preserve,
     polling,
     cached:false,
+    forget:url=>navigationData.delete(url),
     request:url=>{
       const cached=navigationData.get(url);
       if(!background&&cached&&Date.now()-cached.at<15000)context.cached=true;
@@ -1023,6 +1029,7 @@ async function route(background=false,polling=false){
       const params=new URLSearchParams(nodeMatch[2]||''),range=params.get('range')||'24h',alertID=params.get('alert');
       if(!['1h','6h','24h','7d','30d'].includes(range)||alertID&&!/^\d+$/.test(alertID))throw new Error('无效的节点详情链接');
       context.trafficDays=params.get('traffic')==='30'?30:7;context.focusTraffic=params.get('section')==='traffic';
+      context.editTrafficPlan=context.focusTraffic&&params.get('plan')==='edit';
       await renderDetail(decodeURIComponent(nodeMatch[1]),range,alertID,context,params.get('target')||'');
     }else if(onTelegram){await renderTelegramSettings(context,controller.signal);
     }else if(alertMatch){

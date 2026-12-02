@@ -240,7 +240,7 @@ func TestTrafficLegacyUnknownRevokedAndSchemaUpgrade(t *testing.T) {
 	if err != nil || len(all) != 0 {
 		t.Fatalf("retired node leaked: %+v %v", all, err)
 	}
-	// 模拟已有 schema 6 库：去掉本功能表，重开后只增加 schema 7，已有节点仍在。
+	// 模拟已有 schema 6 库：重开后补齐流量表，已有节点仍在。
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestTrafficLegacyUnknownRevokedAndSchemaUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`DROP TABLE traffic_samples;DROP TABLE node_traffic;DROP TABLE traffic_days;DELETE FROM schema_migrations WHERE version=7;`); err != nil {
+	if _, err := db.Exec(`DROP TABLE traffic_cycle_usage;DROP TABLE traffic_cycle_settings;DROP TABLE traffic_samples;DROP TABLE node_traffic;DROP TABLE traffic_days;DELETE FROM schema_migrations WHERE version>6;`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -256,7 +256,7 @@ func TestTrafficLegacyUnknownRevokedAndSchemaUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version, err := Inspect(path); err != nil || version != 7 {
+	if version, err := Inspect(path); err != nil || version != CurrentSchemaVersion {
 		t.Fatalf("migration: %d %v", version, err)
 	}
 	if _, err := store.Traffic(context.Background(), "traffic-node", at, 1); err != nil {

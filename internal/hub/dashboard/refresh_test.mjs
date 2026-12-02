@@ -463,8 +463,10 @@ context.fetch=(url,options)=>url==='/api/ui/v1/traffic?days=1'?new Promise(resol
 const slowTrafficOverview=run('route()');await flush();
 assert.equal(app.querySelectorAll('.node-card').length,1,'slow traffic does not block first node cards');
 assert.ok(app.querySelector('.series-legend'),'slow traffic does not block quality curves');
+assert.match(app.querySelector('.node-cycle').textContent,/正在读取/,'an unresolved plan does not offer setup');
 finishTraffic();await slowTrafficOverview;
 assert.ok(app.querySelector('.node-traffic').textContent.includes('1.17 KiB'),'traffic fills its own region after cards');
+assert.match(app.querySelector('.node-cycle').textContent,/读取失败/,'missing cycle batch does not hide the daily total or imply an unset plan');
 context.fetch=(url,options)=>url==='/api/ui/v1/traffic?days=1'?Promise.reject(new Error('traffic unavailable')):usualFetch(url,options);
 run('navigationData.clear()');await run('route()');
 assert.equal(app.querySelectorAll('.node-card').length,1,'traffic failure retains first node cards');
@@ -485,6 +487,34 @@ assert.equal(app.querySelector('.node-traffic') === pressedTrafficLink, true, 'h
 sandbox.window.listeners.pointercancel(pointer);
 await run('route(true)');
 assert.notEqual(app.querySelector('.node-traffic'), pressedTrafficLink, 'redraw resumes after cancellation');
+
+const cycleBatch = {
+  full: {state:'complete', settings:{direction:'both',quota:{value:'1.5',unit:'GB'}}, used_bytes:1e9, remaining_bytes:5e8},
+  part: {state:'partial', settings:{direction:'tx',quota:{value:'5',unit:'GiB'}}, used_bytes:3*2**27},
+  uncapped: {state:'complete', settings:{direction:'rx',quota:null}, used_bytes:512*2**20},
+  unset: {state:'unconfigured', settings:null},
+  waiting: {state:'waiting', settings:{direction:'tx',quota:{value:'1.5',unit:'GB'}}, used_bytes:null},
+};
+const batchCards = new Element('section');
+for (const nodeID of Object.keys(cycleBatch)) {
+  const model = {...node, node_id:nodeID, known_targets:['cq']};
+  batchCards.append(trafficUI.card(model,'cq'), trafficUI.cycleCard(model,'cq'));
+  cycleBatch[nodeID].reset_at='2099-12-31T17:30:00+08:00';
+}
+let batchFetches=0;
+await trafficUI.loadOverview(batchCards, {...trafficContext, request:async url=>{
+  batchFetches++; assert.equal(url,'/api/ui/v1/traffic?days=1');
+  return {nodes:[], cycles:cycleBatch};
+}});
+assert.equal(batchFetches,1,'plans share the daily overview request');
+const [full,partial,uncapped,unset,waiting] = batchCards.querySelectorAll('.node-cycle');
+assert.match(full.textContent,/已用 1 GB.*2099-12-31 17:30（北京时间）.*估算剩余 0.5 GB/);
+assert.match(partial.textContent,/至少已计入 0.375 GiB/);
+assert.match(uncapped.textContent,/已用 512.00 MiB/);
+assert.match(waiting.textContent,/暂无有效用量/);
+for (const card of [partial,uncapped,waiting]) assert.doesNotMatch(card.textContent,/估算剩余/);
+assert.equal(unset.querySelector('a').href,'#/nodes/unset?range=24h&section=traffic&target=cq&plan=edit');
+assert.match(unset.textContent,/设置套餐/);
 
 const themeStore=new Map();
 sandbox.localStorage={getItem:key=>themeStore.get(key)??null,setItem:(key,value)=>themeStore.set(key,value)};

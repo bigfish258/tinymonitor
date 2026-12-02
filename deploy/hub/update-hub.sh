@@ -36,20 +36,66 @@ wait_for_login() {
 current_page=$(login_page) || fail '本机网页登录入口未就绪。'
 [[ $current_page == *'id="login-form"'* ]] || fail '此命令需要现有 Hub 的网页登录功能。'
 
+stop_hub() {
+    systemctl stop "$unit" || return 1
+    case $(systemctl show "$unit" --value -p ActiveState) in
+        inactive|failed) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+restore_database() {
+    local suffix path
+    [[ $(realpath -e -- "$db_dir") == "$db_dir" ]] || return 1
+    for suffix in '' -wal -shm -journal; do
+        path=$database$suffix
+        if [[ -e $path || -L $path ]]; then
+            [[ -f $path && ! -L $path && $(stat -c '%h' -- "$path") == 1 ]] || return 1
+        fi
+    done
+    failed_db=$(mktemp -d -- "$db_dir/.tinymonitor-failed-db.XXXXXXXX") || return 1
+    install -o "$db_uid" -g "$db_gid" -m "$db_mode" -- \
+        "$backup/history.sqlite" "$failed_db/restored.sqlite" || return 1
+    sync -f "$failed_db/restored.sqlite" || return 1
+    # Keep the failed database and its sidecars together, away from the restored file.
+    for suffix in '' -wal -shm -journal; do
+        path=$database$suffix
+        if [[ -e $path ]]; then
+            mv -T -- "$path" "$failed_db/failed.sqlite$suffix" || return 1
+        fi
+    done
+    mv -T -- "$failed_db/restored.sqlite" "$database" && sync -f "$db_dir"
+}
+
+restore_hub() {
+    stop_hub || return 1
+    if [[ $rollback == restore ]]; then
+        cat -- "$backup/hub.old" > "$hub" && cmp -s "$backup/hub.old" "$hub" &&
+            sync -f "$hub" && restore_database || return 1
+    fi
+    systemctl reset-failed "$unit" 2>/dev/null || :
+    systemctl start "$unit" && wait_for_login 'id="login-form"'
+}
+
 scratch=$(mktemp -d /var/tmp/tinymonitor-update.XXXXXXXX)
 backup=''
+failed_db=''
 rollback=no
 finish() {
     local rc=$1
     trap - EXIT
-    if [[ $rollback == yes ]]; then
-        if systemctl stop "$unit" &&
-            cat -- "$backup/hub.old" > "$hub" && sync -f "$hub" &&
-            systemctl reset-failed "$unit" && systemctl start "$unit" &&
-            wait_for_login 'id="login-form"'; then
+    trap '' HUP INT TERM
+    if [[ $rollback != no ]]; then
+        if restore_hub; then
             printf '更新失败，旧版 Hub 已恢复。备份在 %s\n' "$backup" >&2
+            if [[ -n $failed_db ]]; then
+                printf '新版数据库文件保存在 %s\n' "$failed_db" >&2
+            fi
         else
             printf '自动回退未完成。请核对服务状态。原程序和数据库备份在 %s\n' "$backup" >&2
+            if [[ -n $failed_db ]]; then
+                printf '回退现场在 %s\n' "$failed_db" >&2
+            fi
         fi
     fi
     rm -f -- "$scratch/$artifact" "$scratch/SHA256SUMS"
@@ -74,14 +120,32 @@ fi
 chmod 0755 "$scratch"
 chmod 0555 "$scratch/$artifact"
 runuser -u tinyprobe-hub -- "$scratch/$artifact" validate --config "$config" >/dev/null
+database=$(python3 -I -c '
+import json, os, sys
+with open(sys.argv[1], encoding="utf-8") as config:
+    paths = [value for key, value in json.load(config, object_pairs_hook=list)
+             if key.casefold() == "database_path"]
+if len(paths) != 1 or not isinstance(paths[0], str):
+    sys.exit(1)
+path = paths[0]
+if not os.path.isabs(path) or any(c in path for c in "\0\r\n"):
+    sys.exit(1)
+print(path)
+' "$config") || fail '无法读取 Hub 的数据库路径。'
+[[ -f $database && $(realpath -e -- "$database") == "$database" && $(stat -c '%h' -- "$database") == 1 ]] ||
+    fail '数据库必须是配置路径的常规文件，且没有链接。'
+db_dir=$(dirname -- "$database")
+read -r db_uid db_gid db_mode <<< "$(stat -c '%u %g %a' -- "$database")"
 printf '%s\n' '候选程序校验通过，正在备份 Hub。'
 backup=$(mktemp -d /var/backups/tinymonitor-hub.XXXXXXXX)
 cp -- "$hub" "$backup/hub.old"
 "$hub" backup --config "$config" --output "$backup/history.sqlite"
+sync -f "$backup"
 printf '备份已写入 %s\n' "$backup"
 
-rollback=yes
-systemctl stop "$unit"
+rollback=restart
+stop_hub
+rollback=restore
 cat -- "$scratch/$artifact" > "$hub"
 cmp -s "$scratch/$artifact" "$hub"
 sync -f "$hub"

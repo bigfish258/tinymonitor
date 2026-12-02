@@ -49,8 +49,8 @@ def build_bundle(out):
     )
     for arch in ['amd64','arm64']:
         env=dict(os.environ,CGO_ENABLED='0',GOOS='linux',GOARCH=arch)
-        for role in ['hub','agent']:
-            subprocess.run(['go','build','-trimpath','-buildvcs=false','-ldflags=-s -w -X=main.agentVersion=self-service-v2','-o',str(out/(role+'-linux-'+arch)),'./cmd/tinyprobe-'+role],cwd=ROOT,env=env,check=True)
+        for role, ldflags in [('hub', '-s -w'), ('agent', '-s -w -X=main.agentVersion=self-service-v2')]:
+            subprocess.run(['go','build','-trimpath','-buildvcs=false',f'-ldflags={ldflags}','-o',str(out/(role+'-linux-'+arch)),'./cmd/tinyprobe-'+role],cwd=ROOT,env=env,check=True)
     with tempfile.TemporaryDirectory() as temp:
         generated=Path(temp)/'nginx'
         subprocess.run([sys.executable,str(ROOT/'deploy/enroll/render-nginx.py'),'--output',str(generated),

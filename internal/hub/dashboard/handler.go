@@ -71,7 +71,7 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	case "/api/ui/v1/summary":
 		handler.serveSummary(response, request)
 	case "/api/ui/v1/traffic":
-		handler.serveTraffic(response, request, "")
+		handler.serveTraffic(response, request, "", false)
 	case "/api/ui/v1/compare":
 		handler.serveCompare(response, request)
 	case "/api/ui/v1/alerts":
@@ -82,7 +82,7 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 				writeAPIError(response, "invalid node id", http.StatusBadRequest)
 				return
 			}
-			handler.serveTraffic(response, request, nodeID)
+			handler.serveTraffic(response, request, nodeID, false)
 			return
 		}
 		if strings.HasPrefix(request.URL.Path, "/api/ui/v1/alerts/") {

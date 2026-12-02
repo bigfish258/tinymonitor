@@ -21,7 +21,7 @@ import (
 var ErrNodeNotFound = errors.New("node not found")
 var ErrAlertEventNotFound = errors.New("alert event not found")
 
-const CurrentSchemaVersion = 7
+const CurrentSchemaVersion = 8
 
 type Store struct {
 	database *sql.DB
@@ -107,6 +107,10 @@ func Open(path string) (*Store, error) {
 	if err := migrateSchemaV7(database); err != nil {
 		_ = database.Close()
 		return nil, fmt.Errorf("migrate sqlite v7: %w", err)
+	}
+	if err := migrateSchemaV8(database); err != nil {
+		_ = database.Close()
+		return nil, fmt.Errorf("migrate sqlite v8: %w", err)
 	}
 	return &Store{database: database}, nil
 }

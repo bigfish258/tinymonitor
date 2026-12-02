@@ -1,6 +1,7 @@
 // 日用量独立于公共目标；缓存只用于刷新失败时保留带时间的旧结果。
 (() => {
   const reports = new Map(), expanded = new Map(), chartPositions = new Map();
+  const overviewTrafficURL = '/api/ui/v1/traffic?days=1';
   const make = (tag, className, text) => {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -37,11 +38,13 @@
     if (reports.size > 128) reports.delete(reports.keys().next().value);
   };
   const today = report => report?.days?.find(day => day.date === chinaDate());
+  const detailURL = (node, targetID) => '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&section=traffic' +
+    ((node.known_targets || node.targets?.map(item => item.target_id) || []).includes(targetID) ? '&target=' + encodeURIComponent(targetID) : '');
   const card = (node, targetID) => {
     const link = make('a', 'node-traffic');
     link.dataset.node = node.node_id;
     link.dataset.overviewNodeLink = 'traffic:' + node.node_id;
-    link.href = '#/nodes/' + encodeURIComponent(node.node_id) + '?range=24h&section=traffic' + ((node.known_targets || node.targets?.map(item => item.target_id) || []).includes(targetID) ? '&target=' + encodeURIComponent(targetID) : '');
+    link.href = detailURL(node, targetID);
     link.setAttribute('aria-label', '查看 ' + (node.display_name || node.node_id) + ' 每日流量');
     paintCard(link, reports.get('today:' + node.node_id), false);
     return link;
@@ -60,8 +63,9 @@
   async function loadOverview(content, context) {
     const links = content.querySelectorAll('.node-traffic');
     if (!links.length) return false;
+    const cycleCards = content.querySelectorAll('.node-cycle');
     try {
-      const data = await context.request('/api/ui/v1/traffic?days=1');
+      const data = await context.request(overviewTrafficURL);
       if (!context.current()) return false;
       const byNode = new Map((data.nodes || []).map(report => [report.node_id, report]));
       links.forEach(link => {
@@ -69,11 +73,19 @@
         if (report) remember('today:' + link.dataset.node, report);
         paintCard(link, report || {status:'upgrade_required'}, false);
       });
-      return false;
+      const cycles = new Map(Object.entries(data.cycles || {}));
+      let cycleFailed = false;
+      for (const card of cycleCards) {
+        const cycle = cycles.get(card.dataset.node);
+        if (!cycle) cycleFailed = true;
+        paintCycleCard(card, cycle, !cycle);
+      }
+      return cycleFailed;
     } catch (error) {
       if (!context.current()) return false;
       if (error.status === 401 || error.status === 403) throw error;
       links.forEach(link => paintCard(link, reports.get('today:' + link.dataset.node), true));
+      cycleCards.forEach(card => paintCycleCard(card, null, true));
       return true;
     }
   }
@@ -130,19 +142,247 @@
     });
     table.append(head, body); details.append(table); return details;
   }
-  function paintDetail(host, report, nodeID, days, context, options, failed) {
+  const quotaScales = {GB: 1e9, TB: 1e12, GiB: 2 ** 30, TiB: 2 ** 40};
+  const cycleDirections = {rx: '只计入站', tx: '只计出站', both: '入站＋出站'};
+  const cycleGaps = {
+    started_mid_cycle: '从本期中途开始累计',
+    missing_samples: '本期有采样缺口',
+    stale_data: '最新采样已过期',
+    future_sample: '等待采样时间同步',
+  };
+  function cycleBytes(value, unit) {
+    const scale = quotaScales[unit], converted = value / scale;
+    return scale && (value === 0 || converted >= 0.001)
+      ? converted.toLocaleString('zh-CN', {maximumFractionDigits: 3}) + ' ' + unit
+      : bytes(value);
+  }
+  const cycleTime = value => value ? value.slice(0, 16).replace('T', ' ') : '—';
+  function cycleAmounts(report) {
+    const unit = report.settings.quota?.unit, known = Number.isFinite(report.used_bytes);
+    return {
+      label: known ? (report.state === 'complete' ? '已用' : '至少已计入') : '',
+      used: known ? cycleBytes(report.used_bytes, unit) : '暂无有效用量',
+      remaining: report.settings.quota && report.state === 'complete' && Number.isFinite(report.remaining_bytes)
+        ? cycleBytes(report.remaining_bytes, unit) : '',
+    };
+  }
+  function cycleCard(node, targetID) {
+    const host = make('div', 'node-cycle');
+    host.dataset.node = node.node_id;
+    host.dataset.nodeName = node.display_name || node.node_id;
+    host.dataset.detailURL = detailURL(node, targetID);
+    paintCycleCard(host);
+    return host;
+  }
+  function paintCycleCard(host, report, failed = false) {
+    const settings = report?.settings;
+    const unconfigured = report?.state === 'unconfigured';
+    const ready = unconfigured || Boolean(settings);
+    const body = make(ready ? 'a' : 'div', 'traffic-cycle-card');
+    const title = make('span', 'traffic-cycle-card-title');
+    title.append(make('span', '', '本期流量'));
+    body.append(title);
+    if (ready) {
+      body.href = host.dataset.detailURL + (unconfigured ? '&plan=edit' : '');
+      body.dataset.overviewNodeLink = 'cycle:' + host.dataset.node;
+    }
+    if (unconfigured) {
+      body.setAttribute('aria-label', '为 ' + host.dataset.nodeName + ' 设置套餐');
+      title.append(make('strong', 'traffic-cycle-card-action', '设置套餐 →'));
+    } else if (settings) {
+      const {label, used, remaining} = cycleAmounts(report);
+      title.append(make('strong', '', label ? label + ' ' + used : used));
+      body.append(make('small', '', '下次重置 ' + cycleTime(report.reset_at) + '（北京时间）'));
+      body.append(make('small', '', cycleDirections[settings.direction] + (remaining ? ' · 估算剩余 ' + remaining : '')));
+    } else {
+      title.append(make('span', 'traffic-cycle-card-status', failed ? '读取失败' : '正在读取…'));
+    }
+    host.replaceChildren(body);
+  }
+  function trafficCycle(nodeID, context, openInitially) {
+    const key = 'cycle:' + nodeID;
+    const endpoint = '/api/admin/v1/traffic-cycle/' + encodeURIComponent(nodeID);
+    const host = make('section', 'traffic-cycle');
+    host.setAttribute('aria-label', '本期流量');
+    const summary = make('div', 'traffic-cycle-summary');
+    const readout = make('div', 'traffic-cycle-readout');
+    const action = make('button', 'button traffic-cycle-action', '设置套餐');
+    action.type = 'button';
+    action.setAttribute('aria-controls', 'traffic-cycle-form');
+    summary.append(readout, action);
+    const form = make('form', 'traffic-cycle-form');
+    form.id = 'traffic-cycle-form';
+    form.hidden = true;
+    const fields = make('div', 'traffic-cycle-fields');
+    const note = make('p', 'traffic-meta', '短月按当月最后一天重置。更改重置日或时间会重新累计，本期前段可能缺数据。网卡用量为估算，短采样跨重置时按时长分摊。');
+    const notice = make('p', 'traffic-cycle-notice');
+    notice.setAttribute('role', 'status');
+    const actions = make('div', 'traffic-cycle-actions');
+    const save = make('button', 'button', '保存套餐');
+    save.type = 'submit';
+    const cancel = make('button', 'button', '取消');
+    cancel.type = 'button';
+    actions.append(save, cancel);
+    form.append(fields, note, actions);
+    host.append(summary, form, notice);
+
+    const field = (caption, control) => {
+      const label = make('label', 'traffic-cycle-field', caption);
+      label.append(control);
+      fields.append(label);
+      return control;
+    };
+    const select = (caption, choices, placeholder) => {
+      const control = make('select');
+      for (const [value, text] of Object.entries(placeholder ? {'': placeholder, ...choices} : choices)) {
+        const option = make('option', '', text);
+        option.value = value;
+        control.append(option);
+      }
+      return field(caption, control);
+    };
+    const day = field('每月重置日', make('input'));
+    day.type = 'number'; day.min = '1'; day.max = '31'; day.step = '1'; day.required = true;
+    day.inputMode = 'numeric';
+    const time = field('重置时间（北京时间）', make('input'));
+    time.type = 'time'; time.step = '60'; time.required = true;
+    const direction = select('计费方向', cycleDirections, '请选择');
+    direction.required = true;
+    const quota = field('月额度（可选）', make('input'));
+    quota.type = 'text'; quota.pattern = '[0-9]+([.][0-9]{1,3})?'; quota.inputMode = 'decimal';
+    const unit = select('额度单位', Object.fromEntries(Object.keys(quotaScales).map(name => [name, name])));
+
+    let report = context.preserve ? reports.get(key) : null;
+    if (report?.reset_at && Date.parse(report.reset_at) <= Date.now()) report = null;
+    let failed = false, revision = 0;
+    function render() {
+      const settings = report?.settings;
+      action.textContent = failed ? '重新读取' : settings ? '编辑套餐' : '设置套餐';
+      action.hidden = !form.hidden || !(report || failed);
+      action.setAttribute('aria-expanded', String(!form.hidden));
+      if (failed || !report || !settings) {
+        readout.replaceChildren(make('strong', '', '本期流量'));
+        if (failed || !report) readout.append(make('span', '', failed ? '暂未读到用量' : '正在读取…'));
+        return;
+      }
+      const {label, used, remaining} = cycleAmounts(report);
+      const amount = make('div', 'traffic-cycle-amount');
+      amount.append(make('span', '', label ? '本期' + label : '本期已用'), make('strong', '', used));
+      const reset = make('p', '', '下次重置 ' + cycleTime(report.reset_at) + '（北京时间 UTC+8）');
+      const startsLater = report.tracking_since && Date.parse(report.tracking_since) > Date.parse(report.start_at);
+      const details = [cycleDirections[settings.direction]];
+      if (settings.quota) details.push('月额度 ' + settings.quota.value + ' ' + settings.quota.unit);
+      if (remaining) {
+        details.push('估算剩余 ' + remaining);
+      } else if (cycleGaps[report.reason] && !(startsLater && report.reason === 'started_mid_cycle')) {
+        details.push(cycleGaps[report.reason]);
+      }
+      readout.replaceChildren(amount, reset, make('p', '', details.join(' · ')));
+      if (startsLater) readout.append(make('p', '', '本期从 ' + cycleTime(report.tracking_since) + ' 开始累计（北京时间）'));
+    }
+    async function request(settings) {
+      const options = {cache: 'no-store', signal: AbortSignal.timeout(8000)};
+      if (settings) Object.assign(options, {
+        method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(settings),
+      });
+      const response = await fetch(endpoint, options);
+      if (response.ok) return response.json();
+      const body = await response.json().catch(() => null);
+      throw Object.assign(new Error(body?.error || '套餐设置暂不可用，请重试。'), {status: response.status});
+    }
+    async function load() {
+      const version = ++revision;
+      try {
+        const fresh = await request();
+        if (version === revision && (context.current() || host.isConnected)) {
+          report = fresh;
+          remember(key, report);
+          failed = false;
+          if (openInitially) {
+            openInitially = false;
+            openEditor();
+          } else render();
+        }
+      } catch (error) {
+        if (version !== revision || !(context.current() || host.isConnected)) return;
+        failed = true;
+        render();
+        if (error.status === 401 || error.status === 403) throw error;
+      }
+    }
+    function openEditor() {
+      const settings = report?.settings;
+      day.value = settings?.reset_day ?? '';
+      time.value = settings?.reset_time ?? '';
+      direction.value = settings?.direction ?? '';
+      quota.value = settings?.quota?.value ?? '';
+      unit.value = settings?.quota?.unit ?? 'GB';
+      notice.textContent = '';
+      form.hidden = false;
+      render();
+      day.focus({preventScroll: true});
+    }
+    action.addEventListener('click', () => {
+      if (failed) { void load().catch(() => {}); return; }
+      openEditor();
+    });
+    const close = () => {
+      form.hidden = true;
+      render();
+      if (host.isConnected) action.focus({preventScroll: true});
+    };
+    cancel.addEventListener('click', () => { notice.textContent = ''; close(); });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      if (quota.value && !(Number(quota.value) > 0)) {
+        notice.textContent = '月额度需大于 0，也可以留空。';
+        quota.focus();
+        return;
+      }
+      ++revision;
+      const settings = {
+        reset_day: Number(day.value), reset_time: time.value, direction: direction.value,
+        quota: quota.value ? {value: quota.value, unit: unit.value} : null,
+      };
+      const controls = [day, time, direction, quota, unit, save, cancel];
+      controls.forEach(control => { control.disabled = true; });
+      notice.textContent = '正在保存…';
+      try {
+        report = await request(settings);
+        if (context.current() || host.isConnected) remember(key, report);
+        context.forget?.(overviewTrafficURL);
+        failed = false;
+        notice.textContent = '套餐已保存。';
+        close();
+      } catch (error) {
+        notice.textContent = error.status ? error.message : '保存未确认，请重试。';
+      } finally {
+        controls.forEach(control => { control.disabled = false; });
+      }
+    });
+    render();
+    return {host, load};
+  }
+  function detailHeading(nodeID, days) {
     const header = make('div', 'traffic-heading'), title = make('div');
-    title.append(make('h2', '', '每日流量'), make('p', 'traffic-meta', '北京时间自然日 · 统计网卡 ' + (report?.interface || '—') + ' · 更新于 ' + when(report?.updated_at) + (report?.started_at ? ' · 开始统计 ' + when(report.started_at) : '')));
+    const meta = make('p', 'traffic-meta');
+    title.append(make('h2', '', '每日流量'), meta);
     const ranges = make('div', 'traffic-ranges');
     [7, 30].forEach(count => {
       const link = make('a', count === days ? 'active' : '', '最近 ' + count + ' 天');
       const params = new URLSearchParams(location.hash.split('?')[1] || '');
       params.set('traffic', String(count)); params.set('section', 'traffic');
+      params.delete('plan');
       link.href = '#/nodes/' + encodeURIComponent(nodeID) + '?' + params;
       if (count === days) link.setAttribute('aria-current', 'true');
       ranges.append(link);
     });
-    header.append(title, ranges); host.replaceChildren(header);
+    header.append(title, ranges);
+    return {header, meta};
+  }
+  function paintDetail(daily, meta, report, nodeID, days, retry, failed) {
+    meta.textContent = '北京时间自然日 · 统计网卡 ' + (report?.interface || '—') + ' · 更新于 ' + when(report?.updated_at) + (report?.started_at ? ' · 开始统计 ' + when(report.started_at) : '');
     const current = today(report);
     const comparison = make('div', 'traffic-comparison');
     const now = Date.now();
@@ -165,44 +405,50 @@
       }
       comparison.append(row);
     }
-    host.append(comparison);
+    daily.replaceChildren(comparison);
     const note = failed ? '更新失败 · ' + (report ? '保留截至 ' + when(report.updated_at) + ' 的数据' : '暂未取得流量数据') : reportLabel(report);
-    if (note) host.append(make('p', 'traffic-state', note));
-    if (failed) { const retry = make('button', 'traffic-retry', '重试流量读取'); retry.addEventListener('click', () => loadDetail(host, nodeID, days, context, options)); host.append(retry); }
+    if (note) daily.append(make('p', 'traffic-state', note));
+    if (failed) { const button = make('button', 'traffic-retry', '重试流量读取'); button.addEventListener('click', retry); daily.append(button); }
     if (report?.days?.length) {
-      const legend = make('p', 'traffic-legend'); legend.append(make('span', 'rx', '■ 入站'), make('span', 'tx', '■ 出站')); host.append(legend);
+      const legend = make('p', 'traffic-legend'); legend.append(make('span', 'rx', '■ 入站'), make('span', 'tx', '■ 出站')); daily.append(legend);
       const inspection = make('div', 'traffic-inspection'); inspection.setAttribute('aria-live', 'polite');
       const visualization = chart(report, inspection), positionKey = nodeID + ':' + days;
-      host.append(visualization, inspection, dailyTable(nodeID, report.days));
+      daily.append(visualization, inspection, dailyTable(nodeID, report.days));
       visualization.scrollLeft = chartPositions.get(positionKey) ?? visualization.scrollWidth;
       visualization.addEventListener('scroll', () => chartPositions.set(positionKey, visualization.scrollLeft));
       inspect(current || report.days.at(-1), inspection);
       const known = report.days.filter(valid);
-      host.append(make('p', 'traffic-period-total', '所选 ' + days + ' 天已知合计 ' + (known.length ? bytes(known.reduce((sum, day) => sum + total(day), 0)) : '—') + '；部分数据未补齐缺口。'));
+      daily.append(make('p', 'traffic-period-total', '所选 ' + days + ' 天已知合计 ' + (known.length ? bytes(known.reduce((sum, day) => sum + total(day), 0)) : '—') + '；部分数据未补齐缺口。'));
     }
-    host.append(make('p', 'traffic-footnote', '主公网网卡观测，包含经过该网卡的代理、SSH、测速等流量。正常短采样区间跨零点按时间分摊；商家账单的计费方向、周期和单位可能不同。'));
-  }
-  async function loadDetail(host, nodeID, days, context, options) {
-    const key = nodeID + ':' + days;
-    try {
-      const report = await context.request('/api/ui/v1/nodes/' + encodeURIComponent(nodeID) + '/traffic?days=' + days);
-      if (!context.current()) return;
-      remember(key, report); paintDetail(host, report, nodeID, days, context, options, false);
-      if (options.focus && !context.preserve) {
-        const topbarHeight = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
-        host.style.scrollMarginTop = (Math.ceil(topbarHeight) + 8) + 'px';
-        host.scrollIntoView?.({block:'start'});
-      }
-    } catch (error) {
-      if (!context.current()) return;
-      if (error.status === 401 || error.status === 403) throw error;
-      paintDetail(host, reports.get(key), nodeID, days, context, options, true);
-    }
+    daily.append(make('p', 'traffic-footnote', '主公网网卡观测，包含经过该网卡的代理、SSH、测速等流量。正常短采样区间跨零点按时间分摊；商家账单的计费方向、周期和单位可能不同。'));
   }
   function detail(nodeID, days, context, options = {}) {
     const host = make('section', 'panel traffic-detail'); host.id = 'daily-traffic';
-    paintDetail(host, reports.get(nodeID + ':' + days), nodeID, days, context, options, false);
-    return {host, load:() => loadDetail(host, nodeID, days, context, options)};
+    const {header, meta} = detailHeading(nodeID, days), daily = make('div');
+    const cycle = options.cycle ? trafficCycle(nodeID, context, options.editPlan && !context.preserve) : null;
+    host.append(header);
+    if (cycle) host.append(cycle.host);
+    host.append(daily);
+    const key = nodeID + ':' + days;
+    const paint = (report, failed) => paintDetail(daily, meta, report, nodeID, days, loadDaily, failed);
+    async function loadDaily() {
+      try {
+        const report = await context.request('/api/ui/v1/nodes/' + encodeURIComponent(nodeID) + '/traffic?days=' + days);
+        if (!context.current()) return;
+        remember(key, report); paint(report, false);
+        if (options.focus && !context.preserve) {
+          const topbarHeight = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
+          host.style.scrollMarginTop = (Math.ceil(topbarHeight) + 8) + 'px';
+          host.scrollIntoView?.({block:'start'});
+        }
+      } catch (error) {
+        if (!context.current()) return;
+        if (error.status === 401 || error.status === 403) throw error;
+        paint(reports.get(key), true);
+      }
+    }
+    paint(reports.get(key), false);
+    return {host, load: () => Promise.all([loadDaily(), cycle?.load()])};
   }
-  window.TinyProbeTraffic = {card, loadOverview, detail};
+  window.TinyProbeTraffic = {card, cycleCard, loadOverview, detail};
 })();

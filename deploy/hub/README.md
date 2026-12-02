@@ -22,10 +22,10 @@ Hub 由一台 VPS 负责，节点从你自己的 Hub 下载 Agent 并注册。�
 
 面板和上报各用一个空闲端口，避开 80 和 4312。安装器会检查服务能否绑定所选端口。生成的 Agent 命令和换证检查也使用这些端口。
 
-可用以下 `v0.1.7` 命令预检自选端口。
+可用以下 `v0.1.8` 命令预检自选端口。
 
 ```bash
-bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.7/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
+bash -o pipefail -c 'curl -q --proto "=https" --proto-redir "=https" --tlsv1.2 -fsSL https://github.com/bigfish258/tinymonitor/releases/download/v0.1.8/install.sh | bash -s -- --address auto --web-port 18443 --ingest-port 19443 --dry-run'
 ```
 
 <a id="retry-first-certificate"></a>
@@ -57,22 +57,11 @@ Hub 配置位于 `/etc/tinyprobe-hub/hub.json`，SQLite 数据库位于 `/var/li
 
 运行标准安装 Hub 的 VPS 可直接使用项目首页的更新命令。确认已启用网页登录，原服务正在运行，备份所在分区有足够可用空间。[一键更新命令](../../README.md#更新已有-hub)
 
-脚本校验发行归档和当前架构的 Hub 程序，用现有服务账号验证配置，把原程序与 SQLite 备份写到终端显示的私有目录，然后短暂重启 Hub。若新版登录入口健康检查失败，脚本会尝试恢复旧程序并重启。成功后打开原地址重新登录。Agent 沿用现有配置和身份。
+脚本校验发行归档和当前架构的 Hub 程序，用现有服务账号验证配置，把原程序与一致的 SQLite 快照写到终端显示的私有目录，然后短暂重启 Hub。成功后打开原地址重新登录。Agent 沿用现有配置和身份。
 
-主机意外断电后，若 Hub 无法启动，先确认当前更新进程已退出。根据终端记录定位备份目录，用其中的 `hub.old` 恢复 Hub。将命令最后的参数换成实际备份目录。
+从 `v0.1.8` 起，更新器会在新版启动或健康检查失败后停止 Hub，恢复同一个备份目录下的 `hub.old` 和 `history.sqlite`，再检查旧版登录入口。旧库回到备份时刻，更新期间的数据库和 SQLite 附属文件单独保存在终端显示的目录内。旧版更新器只会尝试恢复程序。
 
-```bash
-sudo bash -e -c '
-  test -s "$1/hub.old"
-  exec 9</var/lib
-  flock -n 9
-  systemctl stop tinyprobe-hub
-  cat -- "$1/hub.old" > /usr/local/bin/tinyprobe-hub
-  sync -f /usr/local/bin/tinyprobe-hub
-  systemctl reset-failed tinyprobe-hub
-  systemctl start tinyprobe-hub
-' _ /var/backups/ACTUAL_BACKUP_DIR
-```
+断电或自动回退未完成时，先确认更新进程已退出并保留终端列出的备份。手工恢复前停止 Hub，把数据库及其 `-wal`、`-shm`、`-journal` 文件一起移到旁边的私有目录。用同一份备份恢复 `/usr/local/bin/tinyprobe-hub` 和配置里的 `database_path`，沿用原文件的属主和权限。然后再启动 Hub，检查登录和历史。
 
 ## 网页外观
 
@@ -107,10 +96,10 @@ sudo /usr/local/bin/tinyprobe-hub uninstall --apply
 
 ## 维护者构建 Release 附件
 
-在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.7` 为例，构建指定标签的首装和更新附件。
+在源码根目录准备 Go 1.26 和 Python 3.11 或更新版本，选一个尚不存在的输出目录。以下以 `v0.1.8` 为例，构建指定标签的首装和更新附件。
 
 ```bash
-python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.7 --output dist/hub-v0.1.7
+python3 deploy/hub/build-release.py --github-repo bigfish258/tinymonitor --tag v0.1.8 --output dist/hub-v0.1.8
 ```
 
 | 附件 | 内容 |
